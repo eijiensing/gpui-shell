@@ -194,6 +194,21 @@ impl Catalog {
     pub fn entry(&self, index: usize) -> Option<&AppEntry> {
         self.entries.get(index)
     }
+
+    /// Builds a catalog without touching the filesystem, for render-cost tests.
+    #[cfg(test)]
+    pub fn for_test(count: usize) -> Self {
+        let mut entries: Vec<AppEntry> = (0..count)
+            .map(|index| AppEntry {
+                name: format!("Application {index:04}"),
+                // Mix rows with and without comments, like a real catalog.
+                comment: (index % 3 == 0).then(|| "A small test application".to_string()),
+                exec: Vec::new(),
+            })
+            .collect();
+        entries.sort_by_cached_key(|entry| entry.name.to_lowercase());
+        Self { entries }
+    }
 }
 
 /// The `applications` subdirectories to search, in XDG precedence order.

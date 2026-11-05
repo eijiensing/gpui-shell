@@ -65,20 +65,7 @@ pub enum IslandRole {
 
 impl Island {
     pub fn new(role: IslandRole, display_id: Option<DisplayId>, cx: &mut Context<Self>) -> Self {
-        let island = Self {
-            role,
-            display_id,
-            time: Local::now().format("%H:%M").to_string(),
-            indicator: NormalIndicator::Clock,
-            generation: 0,
-            launcher: launcher::Launcher::new(cx.focus_handle()),
-            tray: tray::Tray::new(cx.focus_handle()),
-            notifications: notifications::NotificationPanel::new(
-                cx.focus_handle(),
-                role == IslandRole::Overlay,
-            ),
-            overview: overview::Overview::new(cx.focus_handle()),
-        };
+        let island = Self::build(role, display_id, role == IslandRole::Overlay, cx);
 
         island.start_timer(cx);
         island.watch_volume(cx);
@@ -88,6 +75,39 @@ impl Island {
         }
 
         island
+    }
+
+    fn build(
+        role: IslandRole,
+        display_id: Option<DisplayId>,
+        subscribe_notifications: bool,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self {
+            role,
+            display_id,
+            time: Local::now().format("%H:%M").to_string(),
+            indicator: NormalIndicator::Clock,
+            generation: 0,
+            launcher: launcher::Launcher::new(cx.focus_handle()),
+            tray: tray::Tray::new(cx.focus_handle()),
+            notifications: notifications::NotificationPanel::new(
+                cx.focus_handle(),
+                subscribe_notifications,
+            ),
+            overview: overview::Overview::new(cx.focus_handle()),
+        }
+    }
+
+    /// Builds an island without timers, watchers, or D-Bus subscriptions.
+    /// Used by render-cost tests, which only need the widget state.
+    #[cfg(test)]
+    pub(super) fn new_for_test(
+        role: IslandRole,
+        display_id: Option<DisplayId>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::build(role, display_id, false, cx)
     }
 
     pub fn role(&self) -> IslandRole {
@@ -168,9 +188,14 @@ impl Island {
 
                 // A window may be re-created (e.g. when keyboard interactivity
                 // changes); stop ticking once this island's entity is gone.
+                // The clock only shows minutes, so redraw when the minute
+                // changes instead of once per second.
                 let updated = island.update(cx, |island, cx| {
-                    island.time = Local::now().format("%H:%M").to_string();
-                    cx.notify();
+                    let now = Local::now().format("%H:%M").to_string();
+                    if island.time != now {
+                        island.time = now;
+                        cx.notify();
+                    }
                 });
                 if updated.is_err() {
                     break;

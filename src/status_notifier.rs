@@ -19,6 +19,7 @@ use async_channel::{Receiver, Sender};
 use futures_lite::StreamExt;
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
+use zbus::proxy::CacheProperties;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, Proxy, connection, fdo, interface};
 
@@ -639,14 +640,22 @@ async fn add_item(
     let mut errors = Vec::new();
 
     for interface in [ITEM_IFACE, FREEDESKTOP_ITEM_IFACE] {
-        let proxy = match Proxy::new_owned(
-            connection.clone(),
-            service.clone(),
-            path.clone(),
-            interface.to_string(),
-        )
-        .await
-        {
+        // The proxy is kept alive to listen for the item's signals, so it must
+        // not eagerly cache every property: a StatusNotifierItem's IconPixmap
+        // (and friends) can be several megabytes, and none of it is used by the
+        // text-only tray. `get_property` falls back to a targeted `Get`.
+        let built: zbus::Result<Proxy<'static>> = async {
+            zbus::proxy::Builder::new(connection)
+                .destination(service.clone())?
+                .path(path.clone())?
+                .interface(interface.to_string())?
+                .cache_properties(CacheProperties::No)
+                .build()
+                .await
+        }
+        .await;
+
+        let proxy = match built {
             Ok(proxy) => proxy,
             Err(err) => {
                 errors.push(format!("{interface}: {err}"));

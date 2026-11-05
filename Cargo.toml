@@ -28,6 +28,25 @@ pipewire = "0.10.1"
 serde_json = "1"
 uuid = { version = "1", features = ["v5"] }
 
+# Optional heap profiler, enabled with `--features dhat`. It is off by default
+# so normal and release builds are unaffected.
+dhat = { version = "0.3", optional = true }
+
+[features]
+dhat = ["dep:dhat"]
+
+# `test-support` is only enabled when building tests, so release binaries keep
+# the lean GPUI feature set. It provides `TestAppContext`, which lets the
+# launcher render test exercise real layout without a compositor or GPU.
+[dev-dependencies]
+gpui = {
+		version = "0.2.2",
+		default-features = false,
+		features = ["wayland", "test-support"],
+		git = "https://github.com/zed-industries/zed.git",
+		rev = "af431aeef42704f277cda75aa9cf48b0778a7994"
+}
+
 # gpui's layout, text shaping, and wgpu stack are too slow when built
 # unoptimized: animations visibly drop frames under `cargo run`. Optimize
 # dependencies in dev builds, and give the app itself a light optimization
@@ -37,3 +56,11 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# Release-equivalent build with debug info and unwinding support for profilers.
+# Build with `RUSTFLAGS="-Cforce-frame-pointers=yes" cargo build --profile
+# profiling`; keeping it separate leaves `target/release` untouched.
+[profile.profiling]
+inherits = "release"
+debug = 1
+strip = "none"

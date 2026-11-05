@@ -79,6 +79,23 @@
             rustfmt
           ];
 
+          # Profiling tools, kept out of the package so release builds stay
+          # lean. `perf` and `samply` sample user-space stacks
+          # (kernel.perf_event_paranoid=2 still permits this for our own
+          # processes), `heaptrack`/`valgrind` cover heap and instruction
+          # profiles, and `hyperfine` measures startup.
+          profilingTools = with pkgs; [
+            binutils
+            flamegraph
+            heaptrack
+            hyperfine
+            perf
+            samply
+            strace
+            sysstat
+            valgrind
+          ];
+
           # The island renders both text and Nerd Font icons with the patched
           # Caskaydia Mono family. Vendoring it keeps the package and devshell
           # working even if it is removed from the host font configuration.
@@ -113,6 +130,12 @@
               lockFile = ./Cargo.lock;
               outputHashes = {
                 "collections-0.1.0" = "sha256-KIdwv14mh8ugwjswEotTEqNcuHChxwIWOp2biwa4jlM=";
+                # Pulled in by gpui's `test-support` feature; the package
+                # itself does not enable it, but the lock file still vendors
+                # the crate.
+                "proptest-1.10.0" = "sha256-p5NTcHhruI8QQvANACg8AMRVNmuvGxs2NLit+/8PaWo=";
+                # Also enabled by `test-support` through its x11 feature.
+                "zed-scap-0.0.8-zed" = "sha256-BihiQHlal/eRsktyf0GI3aSWsUCW7WcICMsC2Xvb7kw=";
                 "wasm_thread-0.3.3" = "sha256-+lRLCIk0S6Y5ORYjDKsYYHia2FtoSoh+rWkQh7mnPBE=";
                 "zed-font-kit-0.14.1-zed" = "sha256-KXygi0olNQi5yM8eaJVykNDtbPMDjT+cWPBF8UrtXR4=";
               };
@@ -133,7 +156,12 @@
           packages.${system}.default = gpuiShell;
 
           devShells.${system}.default = pkgs.mkShell {
-            buildInputs = commonInputs ++ runtimeLibs ++ rustToolchain ++ nativeBuildInputs;
+            buildInputs =
+              commonInputs ++
+              runtimeLibs ++
+              rustToolchain ++
+              nativeBuildInputs ++
+              profilingTools;
 
             # rust-toolchain.toml pins the rustup toolchain for people who do
             # not use the Nix shell; this shell provides the nixpkgs-pinned Rust

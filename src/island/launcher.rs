@@ -1,4 +1,9 @@
-use gpui::{AnyElement, Context, FocusHandle, KeyDownEvent, div, prelude::*, px};
+use std::ops::Range;
+
+use gpui::{
+    AnyElement, Context, FocusHandle, KeyDownEvent, ScrollStrategy, UniformListScrollHandle, div,
+    prelude::*, px, uniform_list,
+};
 
 use crate::appearance::Appearance;
 use crate::launcher::Catalog;
@@ -7,11 +12,19 @@ use super::Island;
 use super::search::SearchState;
 use super::widgets::{Palette, status_message};
 
+/// Height of a launcher row. `uniform_list` measures one row and lays out the
+/// rest at that height, so every row must occupy the same space.
+const ROW_HEIGHT: f32 = 48.0;
+
 /// Launcher-specific interaction state, owned per window.
 pub(super) struct Launcher {
     /// Focus target for the search input.
     pub(super) focus: FocusHandle,
     search: SearchState,
+    /// Virtualized scroll position for the result list. The list only renders
+    /// the rows currently in view, so scrolling and selection go through this
+    /// handle instead of [`SearchState::scroll`].
+    scroll: UniformListScrollHandle,
     /// Message shown when launching fails.
     error: Option<String>,
 }
@@ -21,6 +34,7 @@ impl Launcher {
         Self {
             focus,
             search: SearchState::new(),
+            scroll: UniformListScrollHandle::new(),
             error: None,
         }
     }
@@ -39,6 +53,7 @@ impl Island {
         self.launcher.search.select_all = false;
         self.launcher.search.selected = 0;
         self.launcher.search.scroll = gpui::ScrollHandle::new();
+        self.launcher.scroll = UniformListScrollHandle::new();
         self.launcher.error = None;
         self.launcher.search.results = cx.global::<Catalog>().search("");
         cx.notify();
@@ -91,12 +106,16 @@ impl Island {
     fn refilter_launcher(&mut self, cx: &mut Context<Self>) {
         let results = cx.global::<Catalog>().search(&self.launcher.search.query);
         self.launcher.search.refilter(results);
+        self.launcher.scroll = UniformListScrollHandle::new();
         cx.notify();
     }
 
     /// Moves the highlighted row by `delta`, clamped to the result list.
     fn move_launcher_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
         self.launcher.search.move_selection(delta);
+        self.launcher
+            .scroll
+            .scroll_to_item(self.launcher.search.selected, ScrollStrategy::Nearest);
         cx.notify();
     }
 
@@ -145,8 +164,6 @@ impl Island {
             cx,
         );
 
-        let catalog = cx.global::<Catalog>();
-
         let body: AnyElement = if let Some(error) = self.launcher.error.clone() {
             status_message(error, colors.muted)
         } else if self.launcher.search.results.is_empty() {
@@ -157,50 +174,61 @@ impl Island {
             };
             status_message(message, colors.muted)
         } else {
-            let rows =
-                self.launcher
-                    .search
-                    .results
-                    .iter()
-                    .enumerate()
-                    .map(|(row, &index)| {
-                        let Some(entry) = catalog.entry(index) else {
-                            return div().into_any_element();
-                        };
-                        let selected = row == self.launcher.search.selected;
+            // Only render the rows in (and just around) the viewport. The
+            // catalog is small enough to search eagerly, but laying out and
+            // shaping every result on every frame is the dominant cost while
+            // the launcher expands.
+            uniform_list(
+                "launcher-results",
+                self.launcher.search.results.len(),
+                cx.processor(move |island, range: Range<usize>, _window, cx| {
+                    let catalog = cx.global::<Catalog>();
+                    range
+                        .map(|row| {
+                            let Some(index) = island.launcher.search.results.get(row) else {
+                                return div().h(px(ROW_HEIGHT)).into_any_element();
+                            };
+                            let Some(entry) = catalog.entry(*index) else {
+                                return div().h(px(ROW_HEIGHT)).into_any_element();
+                            };
+                            let selected = row == island.launcher.search.selected;
 
-                        div()
-                            .flex()
-                            .flex_col()
-                            .w_full()
-                            .px(px(10.0))
-                            .py(px(6.0))
-                            .flex_shrink_0()
-                            .rounded_md()
-                            .when(selected, |row| row.bg(colors.selection))
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(colors.text)
-                                    .child(entry.name.clone()),
-                            )
-                            .children(entry.comment.clone().map(|comment| {
-                                div().text_xs().text_color(colors.muted).child(comment)
-                            }))
-                            .into_any_element()
-                    });
-
-            div()
-                .id("launcher-results")
-                .flex()
-                .flex_col()
-                .gap_1()
-                .w_full()
-                .flex_1()
-                .overflow_y_scroll()
-                .track_scroll(&self.launcher.search.scroll)
-                .children(rows)
-                .into_any_element()
+                            div()
+                                .id(row)
+                                .flex()
+                                .flex_col()
+                                .justify_center()
+                                .gap_1()
+                                .w_full()
+                                .h(px(ROW_HEIGHT))
+                                .px(px(10.0))
+                                .flex_shrink_0()
+                                .rounded_md()
+                                .when(selected, |row| row.bg(colors.selection))
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(colors.text)
+                                        .child(entry.name.clone()),
+                                )
+                                .children(entry.comment.clone().map(|comment| {
+                                    div()
+                                        .text_xs()
+                                        .text_color(colors.muted)
+                                        .whitespace_nowrap()
+                                        .text_ellipsis()
+                                        .child(comment)
+                                }))
+                                .into_any_element()
+                        })
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .track_scroll(&self.launcher.scroll)
+            .into_any_element()
         };
 
         div()

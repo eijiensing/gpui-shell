@@ -21,6 +21,12 @@ use clap::Parser;
 use cli::Cli;
 
 fn main() {
+    // Writes `dhat-heap.json` next to the working directory on exit; the file
+    // can be opened with the DHAT viewer. Only compiled with the `dhat`
+    // feature, so the normal allocator is untouched.
+    #[cfg(feature = "dhat")]
+    let _dhat = dhat::Profiler::new_heap();
+
     let cli = Cli::parse();
 
     match cli.command {
