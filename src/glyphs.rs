@@ -1,10 +1,10 @@
-//! Glyph vocabulary for the compact status dot and the overview screen.
+//! Status indicators for the compact dot and the overview screen.
 //!
 //! The compact island shows a single [`Severity`] dot to the right of the
 //! clock. Detailed conditions ([`Glyph`]) are listed on the overview screen,
 //! where there is enough room to render legible icons and labels.
 //!
-//! Several detailed glyphs can be active at once; [`GlyphSlots::active`]
+//! Several detailed conditions can be active at once; [`GlyphSet::active`]
 //! exposes all of them for the overview.
 
 use clap::ValueEnum;
@@ -61,50 +61,30 @@ impl Severity {
     }
 }
 
-/// Which side of the inbox a detailed glyph belongs to.
-///
-/// This no longer affects where icons are drawn (the bar shows only the status
-/// dot), but it keeps the `glyph` command's vocabulary stable and groups the
-/// conditions on the overview.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-pub enum Side {
-    Left,
-    Right,
-}
-
-impl Side {
-    pub fn name(self) -> &'static str {
-        match self {
-            Side::Left => "left",
-            Side::Right => "right",
-        }
-    }
-}
-
 /// A detailed condition listed on the overview screen.
 ///
 /// The names are also the CLI values (`battery-low`, `wifi-down`, ...).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Glyph {
-    /// Battery is low. Left side.
+    /// Battery is low.
     #[value(name = "battery-low")]
     BatteryLow,
-    /// Wifi is unavailable. Left side.
+    /// Wifi is unavailable.
     #[value(name = "wifi-down")]
     WifiDown,
-    /// Bluetooth is off or unavailable. Left side.
+    /// Bluetooth is off or unavailable.
     #[value(name = "bluetooth-off")]
     BluetoothOff,
-    /// There are unread notifications. Right side.
+    /// There are unread notifications.
     #[value(name = "unread")]
     Unread,
-    /// Do not disturb is enabled. Right side.
+    /// Do not disturb is enabled.
     #[value(name = "dnd")]
     Dnd,
 }
 
 impl Glyph {
-    /// Every glyph, in overview order: machine state first, then the inbox.
+    /// Every glyph, in declaration order.
     pub const ALL: [Glyph; 5] = [
         Glyph::BatteryLow,
         Glyph::WifiDown,
@@ -112,14 +92,6 @@ impl Glyph {
         Glyph::Unread,
         Glyph::Dnd,
     ];
-
-    /// The fixed side this glyph belongs to.
-    pub fn side(self) -> Side {
-        match self {
-            Glyph::BatteryLow | Glyph::WifiDown | Glyph::BluetoothOff => Side::Left,
-            Glyph::Unread | Glyph::Dnd => Side::Right,
-        }
-    }
 
     /// Nerd Font private-use codepoint for the glyph.
     pub fn icon(self) -> &'static str {
@@ -143,17 +115,6 @@ impl Glyph {
         }
     }
 
-    /// CLI-facing name, matching [`ValueEnum`].
-    pub fn name(self) -> &'static str {
-        match self {
-            Glyph::BatteryLow => "battery-low",
-            Glyph::WifiDown => "wifi-down",
-            Glyph::BluetoothOff => "bluetooth-off",
-            Glyph::Unread => "unread",
-            Glyph::Dnd => "dnd",
-        }
-    }
-
     fn index(self) -> u16 {
         match self {
             Glyph::BatteryLow => 0,
@@ -172,11 +133,11 @@ impl Glyph {
 /// The set of active detailed glyphs, stored as a bitmask so `Settings` stays
 /// cheap to copy.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct GlyphSlots {
+pub struct GlyphSet {
     active: u16,
 }
 
-impl GlyphSlots {
+impl GlyphSet {
     /// Activates `glyph` without touching the other glyphs.
     pub fn set(&mut self, glyph: Glyph) {
         self.active |= glyph.bit();
@@ -187,13 +148,9 @@ impl GlyphSlots {
         self.active &= !glyph.bit();
     }
 
-    /// Deactivates every glyph on `side`.
-    pub fn clear_side(&mut self, side: Side) {
-        for glyph in Glyph::ALL {
-            if glyph.side() == side {
-                self.clear(glyph);
-            }
-        }
+    /// Deactivates every glyph.
+    pub fn clear_all(&mut self) {
+        self.active = 0;
     }
 
     pub fn is_active(self, glyph: Glyph) -> bool {
@@ -213,36 +170,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn each_glyph_has_a_fixed_side() {
-        assert_eq!(Glyph::BatteryLow.side(), Side::Left);
-        assert_eq!(Glyph::WifiDown.side(), Side::Left);
-        assert_eq!(Glyph::BluetoothOff.side(), Side::Left);
-        assert_eq!(Glyph::Unread.side(), Side::Right);
-        assert_eq!(Glyph::Dnd.side(), Side::Right);
-    }
-
-    #[test]
     fn active_lists_every_set_glyph() {
-        let mut slots = GlyphSlots::default();
-        assert_eq!(slots.active().count(), 0);
+        let mut set = GlyphSet::default();
+        assert_eq!(set.active().count(), 0);
 
-        slots.set(Glyph::BluetoothOff);
-        slots.set(Glyph::Unread);
+        set.set(Glyph::BluetoothOff);
+        set.set(Glyph::Unread);
         assert_eq!(
-            slots.active().collect::<Vec<_>>(),
+            set.active().collect::<Vec<_>>(),
             vec![Glyph::BluetoothOff, Glyph::Unread]
         );
 
-        slots.clear_side(Side::Left);
-        assert_eq!(slots.active().collect::<Vec<_>>(), vec![Glyph::Unread]);
+        set.clear(Glyph::BluetoothOff);
+        assert_eq!(set.active().collect::<Vec<_>>(), vec![Glyph::Unread]);
+    }
+
+    #[test]
+    fn clear_all_removes_every_glyph() {
+        let mut set = GlyphSet::default();
+        set.set(Glyph::BatteryLow);
+        set.set(Glyph::Dnd);
+
+        set.clear_all();
+        assert_eq!(set.active().count(), 0);
     }
 
     #[test]
     fn clearing_an_inactive_glyph_changes_nothing() {
-        let mut slots = GlyphSlots::default();
-        slots.set(Glyph::Unread);
-        slots.clear(Glyph::Dnd);
-        assert_eq!(slots.active().collect::<Vec<_>>(), vec![Glyph::Unread]);
+        let mut set = GlyphSet::default();
+        set.set(Glyph::Unread);
+        set.clear(Glyph::Dnd);
+        assert_eq!(set.active().collect::<Vec<_>>(), vec![Glyph::Unread]);
     }
 
     #[test]

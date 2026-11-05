@@ -68,7 +68,6 @@ pub struct Item {
     pub title: String,
     pub category: String,
     pub status: ItemStatus,
-    pub icon_name: Option<String>,
     pub tooltip: Option<String>,
     /// Object path of the item's `com.canonical.dbusmenu` object, if any.
     pub menu_path: Option<String>,
@@ -149,12 +148,13 @@ pub fn start() {
             .name("status-notifier".to_string())
             .spawn(move || {
                 if let Err(err) = zbus::block_on(run(thread_shared.clone(), command_rx)) {
-                    thread_shared.lock().unwrap().error = Some(format!("status notifier: {err}"));
+                    crate::sync::lock(&thread_shared).error =
+                        Some(format!("status notifier: {err}"));
                 }
             });
 
         if let Err(err) = spawned {
-            shared.lock().unwrap().error =
+            crate::sync::lock(&shared).error =
                 Some(format!("could not start the status notifier thread: {err}"));
         }
 
@@ -171,7 +171,7 @@ pub fn snapshot() -> Snapshot {
         };
     };
 
-    let state = service.shared.lock().unwrap();
+    let state = crate::sync::lock(&service.shared);
     Snapshot {
         items: state.items.clone(),
         error: state.error.clone(),
@@ -342,7 +342,7 @@ async fn connect(shared: &Arc<Mutex<State>>) -> zbus::Result<Connection> {
 
     if is_watcher {
         {
-            let mut state = shared.lock().unwrap();
+            let mut state = crate::sync::lock(shared);
             state.is_watcher = true;
             if !state.hosts.contains(&host_name) {
                 state.hosts.push(host_name.clone());
@@ -353,7 +353,7 @@ async fn connect(shared: &Arc<Mutex<State>>) -> zbus::Result<Connection> {
         let emitter = SignalEmitter::new(&connection, WATCHER_PATH)?;
         emitter.status_notifier_host_registered().await?;
     } else {
-        shared.lock().unwrap().is_watcher = false;
+        crate::sync::lock(shared).is_watcher = false;
 
         let proxy = watcher_proxy(&connection).await?;
 
@@ -450,7 +450,7 @@ fn spawn_watcher_listener(
                     let Ok(service) = message.body().deserialize::<String>() else {
                         continue;
                     };
-                    let mut state = shared.lock().unwrap();
+                    let mut state = crate::sync::lock(&shared);
                     state.items.retain(|item| item.registered != service);
                 }
             },
@@ -515,7 +515,7 @@ impl Watcher {
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> fdo::Result<()> {
         {
-            let mut state = self.shared.lock().unwrap();
+            let mut state = crate::sync::lock(&self.shared);
             if !state.hosts.contains(&service) {
                 state.hosts.push(service);
             }
@@ -531,7 +531,7 @@ impl Watcher {
 
     #[zbus(property)]
     fn registered_status_notifier_items(&self) -> Vec<String> {
-        let state = self.shared.lock().unwrap();
+        let state = crate::sync::lock(&self.shared);
         let mut registered = Vec::new();
         for item in &state.items {
             if !registered.contains(&item.registered) {
@@ -543,7 +543,7 @@ impl Watcher {
 
     #[zbus(property)]
     fn is_status_notifier_host_registered(&self) -> bool {
-        !self.shared.lock().unwrap().hosts.is_empty()
+        !crate::sync::lock(&self.shared).hosts.is_empty()
     }
 
     #[zbus(property)]
@@ -672,7 +672,7 @@ async fn add_item(
         };
 
         {
-            let mut state = shared.lock().unwrap();
+            let mut state = crate::sync::lock(shared);
             state.items.retain(|existing| existing.key != item.key);
             state.items.push(item.clone());
             sort_items(&mut state.items);
@@ -713,11 +713,6 @@ async fn read_item(
             _ => ItemStatus::Active,
         })
         .unwrap_or(ItemStatus::Active);
-    let icon_name = proxy
-        .get_property::<String>("IconName")
-        .await
-        .ok()
-        .filter(|name| !name.is_empty());
     let menu_path = proxy
         .get_property::<OwnedObjectPath>("Menu")
         .await
@@ -756,16 +751,16 @@ async fn read_item(
         title,
         category,
         status,
-        icon_name,
         tooltip,
         menu_path,
         item_is_menu,
     })
 }
 
-fn tooltip_text(
-    (_, _, title, description): (String, Vec<(i32, i32, Vec<u8>)>, String, String),
-) -> Option<String> {
+/// The `ToolTip` property shape: icon, icon pixmap, title, description.
+type Tooltip = (String, Vec<(i32, i32, Vec<u8>)>, String, String);
+
+fn tooltip_text((_, _, title, description): Tooltip) -> Option<String> {
     let text = if description.trim().is_empty() {
         title
     } else {
@@ -786,7 +781,7 @@ fn spawn_item_listeners(
     item: Item,
 ) {
     // Property-change signals: reload the item so every notification kind
-    // (title, icon, status, tooltip) is handled uniformly.
+    // (title, status, tooltip) is handled uniformly.
     let signal_connection = connection.clone();
     let signal_shared = shared.clone();
     let signal_item = item.clone();
@@ -801,14 +796,7 @@ fn spawn_item_listeners(
                 while let Some(message) = signals.next().await {
                     let changed = matches!(
                         message.header().member().map(|member| member.as_str()),
-                        Some(
-                            "NewTitle"
-                                | "NewIcon"
-                                | "NewStatus"
-                                | "NewToolTip"
-                                | "NewAttentionIcon"
-                                | "NewOverlayIcon"
-                        )
+                        Some("NewTitle" | "NewStatus" | "NewToolTip")
                     );
                     if !changed {
                         continue;
@@ -827,7 +815,7 @@ fn spawn_item_listeners(
                         continue;
                     };
 
-                    let mut state = signal_shared.lock().unwrap();
+                    let mut state = crate::sync::lock(&signal_shared);
                     if let Some(existing) = state
                         .items
                         .iter_mut()
@@ -880,7 +868,7 @@ fn spawn_item_listeners(
                     }
 
                     let (removed, is_watcher) = {
-                        let mut state = owner_shared.lock().unwrap();
+                        let mut state = crate::sync::lock(&owner_shared);
                         let removed = state
                             .items
                             .iter()
@@ -1127,10 +1115,7 @@ fn quit_score(entry: &MenuEntry) -> Option<u8> {
         .unwrap_or_default()
         .replace('&', "")
         .to_lowercase();
-    let label = label
-        .trim()
-        .trim_end_matches(|ch| ch == '.' || ch == '…')
-        .trim();
+    let label = label.trim().trim_end_matches(['.', '…']).trim();
 
     // "Exit fullscreen" is a common non-quit action in media players.
     if label.contains("fullscreen")
@@ -1370,11 +1355,6 @@ mod tests {
         }
 
         #[zbus(property)]
-        fn icon_name(&self) -> String {
-            "test-icon".to_string()
-        }
-
-        #[zbus(property)]
         fn item_is_menu(&self) -> bool {
             false
         }
@@ -1385,7 +1365,7 @@ mod tests {
         }
 
         fn activate(&self, _x: i32, _y: i32) {
-            *self.activated.lock().unwrap() += 1;
+            *crate::sync::lock(&self.activated) += 1;
         }
 
         fn secondary_activate(&self, _x: i32, _y: i32) {}
@@ -1450,7 +1430,7 @@ mod tests {
 
         fn event(&self, id: i32, event_id: String, _data: OwnedValue, _timestamp: u32) {
             if event_id == "clicked" {
-                self.clicked.lock().unwrap().push(id);
+                crate::sync::lock(&self.clicked).push(id);
             }
         }
     }
@@ -1529,7 +1509,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
         });
-        assert_eq!(*activated.lock().unwrap(), 1);
+        assert_eq!(*crate::sync::lock(&activated), 1);
 
         let entries = zbus::block_on(async {
             super::open_menu(&item.service, "/MenuBar")
@@ -1547,7 +1527,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
         });
-        assert_eq!(*clicked.lock().unwrap(), vec![2]);
+        assert_eq!(*crate::sync::lock(&clicked), vec![2]);
 
         // Dropping the item's connection should unregister it automatically.
         drop(connection);

@@ -62,13 +62,9 @@ pub fn subscribe() -> async_channel::Receiver<Option<String>> {
         subscribers
     });
 
-    subscribers.lock().unwrap().push(sender.clone());
+    crate::sync::lock(subscribers).push(sender.clone());
 
-    if let Some(fullscreen) = LAST_STATE
-        .get_or_init(|| Mutex::new(None))
-        .lock()
-        .unwrap()
-        .clone()
+    if let Some(fullscreen) = crate::sync::lock(LAST_STATE.get_or_init(|| Mutex::new(None))).clone()
     {
         let _ = sender.try_send(fullscreen);
     }
@@ -188,9 +184,9 @@ fn invalid_data(error: impl ToString) -> io::Error {
 
 /// Fans `fullscreen` out to every live subscriber.
 fn publish(subscribers: &Subscribers, fullscreen: Option<String>) {
-    *LAST_STATE.get_or_init(|| Mutex::new(None)).lock().unwrap() = Some(fullscreen.clone());
+    *crate::sync::lock(LAST_STATE.get_or_init(|| Mutex::new(None))) = Some(fullscreen.clone());
 
-    let mut subscribers = subscribers.lock().unwrap();
+    let mut subscribers = crate::sync::lock(subscribers);
     // Windows can be re-created, so drop subscribers whose receiver is gone.
     subscribers.retain(|sender| !sender.is_closed());
     for sender in subscribers.iter() {

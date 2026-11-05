@@ -134,8 +134,10 @@ impl Processes {
         self.entries.get(index)
     }
 
-    pub fn contains(&self, pid: u32) -> bool {
-        self.entries.iter().any(|process| process.pid == pid)
+    pub fn contains(&self, pid: u32, start_time: u64) -> bool {
+        self.entries
+            .iter()
+            .any(|process| process.pid == pid && process.start_time == start_time)
     }
 }
 
@@ -325,6 +327,17 @@ mod tests {
         assert_eq!(processes.search("private"), vec![0]);
         assert_eq!(processes.search("mpd"), vec![1]);
         assert_eq!(processes.search("424"), vec![0]);
+    }
+
+    #[test]
+    fn contains_requires_matching_pid_and_start_time() {
+        let processes = Processes {
+            entries: vec![process(42, "app", "app")],
+        };
+
+        assert!(processes.contains(42, 0));
+        assert!(!processes.contains(42, 1));
+        assert!(!processes.contains(43, 0));
     }
 
     #[test]

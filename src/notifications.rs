@@ -63,9 +63,6 @@ pub struct Notification {
     pub id: u32,
     /// The sending application's display name.
     pub app_name: String,
-    /// Icon name or image path, captured for a future icon renderer.
-    #[allow(dead_code)]
-    pub app_icon: Option<String>,
     /// One-line overview.
     pub summary: String,
     /// Optional multi-line body, rendered as sent (the server does not claim
@@ -86,8 +83,8 @@ pub struct Snapshot {
 
 /// Something changed in the notification store.
 ///
-/// [`Update::Arrived`] is also the hook for a future on-arrival toast: a
-/// listener can read [`snapshot`] and present the newest entry.
+/// [`Update::Arrived`] also drives the compact toast queue in `server`, which
+/// reads a [`snapshot`] to find the newest entry.
 #[derive(Clone, Copy, Debug)]
 pub enum Update {
     /// A notification was added or replaced.
@@ -144,11 +141,10 @@ impl Subscription {
 
 impl Drop for Subscription {
     fn drop(&mut self) {
-        let Some(shared) = &self.shared else {
-            return;
-        };
-        if let Ok(mut state) = shared.lock() {
-            state.subscribers.retain(|(id, _)| *id != self.id);
+        if let Some(shared) = &self.shared {
+            crate::sync::lock(shared)
+                .subscribers
+                .retain(|(id, _)| *id != self.id);
         }
     }
 }
@@ -177,13 +173,13 @@ pub fn start() {
             .name("notifications".to_string())
             .spawn(move || {
                 if let Err(err) = zbus::block_on(run(thread_shared.clone(), command_rx, expiry)) {
-                    thread_shared.lock().unwrap().error =
+                    crate::sync::lock(&thread_shared).error =
                         Some(format!("notification server: {err}"));
                 }
             });
 
         if let Err(err) = spawned {
-            shared.lock().unwrap().error = Some(format!(
+            crate::sync::lock(&shared).error = Some(format!(
                 "could not start the notification server thread: {err}"
             ));
         }
@@ -245,7 +241,7 @@ pub fn subscribe() -> Subscription {
     let shared = service.shared.clone();
     let (sender, receiver) = async_channel::unbounded();
     let id = {
-        let mut state = shared.lock().unwrap();
+        let mut state = crate::sync::lock(&shared);
         let id = state.next_subscriber;
         state.next_subscriber = state.next_subscriber.wrapping_add(1);
         state.subscribers.push((id, sender));
@@ -268,7 +264,7 @@ pub fn snapshot() -> Snapshot {
         };
     };
 
-    let state = service.shared.lock().unwrap();
+    let state = crate::sync::lock(&service.shared);
     Snapshot {
         notifications: state
             .notifications
@@ -321,7 +317,7 @@ async fn run(
     match connection.request_name(NOTIFICATIONS_NAME).await {
         Ok(()) => {}
         Err(zbus::Error::NameTaken) => {
-            shared.lock().unwrap().error = Some(
+            crate::sync::lock(&shared).error = Some(
                 "another notification server already owns org.freedesktop.Notifications"
                     .to_string(),
             );
@@ -335,7 +331,7 @@ async fn run(
         match command {
             Command::Dismiss { id } => {
                 let removed = {
-                    let mut state = shared.lock().unwrap();
+                    let mut state = crate::sync::lock(&shared);
                     close_locked(&mut state, id, None)
                 };
                 if removed.is_some() {
@@ -344,7 +340,7 @@ async fn run(
             }
             Command::DismissAll => {
                 let ids = {
-                    let mut state = shared.lock().unwrap();
+                    let mut state = crate::sync::lock(&shared);
                     let ids: Vec<u32> = state
                         .notifications
                         .iter()
@@ -363,7 +359,7 @@ async fn run(
             }
             Command::Expire { id, token } => {
                 let removed = {
-                    let mut state = shared.lock().unwrap();
+                    let mut state = crate::sync::lock(&shared);
                     close_locked(&mut state, id, Some(token))
                 };
                 if removed.is_some() {
@@ -403,6 +399,9 @@ impl Notifications {
         hints: HashMap<String, OwnedValue>,
         expire_timeout: i32,
     ) -> fdo::Result<u32> {
+        // Icon data is accepted for protocol compatibility but the panel is
+        // text-only for now.
+        let _ = app_icon;
         let urgency = Urgency::from_hint(
             hints
                 .get("urgency")
@@ -413,21 +412,15 @@ impl Notifications {
         } else {
             app_name
         };
-        let app_icon = (!app_icon.trim().is_empty())
-            .then_some(app_icon)
-            .or_else(|| {
-                hint_string(&hints, "image-path").or_else(|| hint_string(&hints, "image_path"))
-            });
 
         let (id, token) = {
-            let mut state = self.shared.lock().unwrap();
+            let mut state = crate::sync::lock(&self.shared);
             let stored = store(
                 &mut state,
                 replaces_id,
                 Notification {
                     id: 0,
                     app_name,
-                    app_icon,
                     summary,
                     body,
                     urgency,
@@ -455,7 +448,7 @@ impl Notifications {
         #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
     ) -> fdo::Result<()> {
         let removed = {
-            let mut state = self.shared.lock().unwrap();
+            let mut state = crate::sync::lock(&self.shared);
             close_locked(&mut state, id, None)
         };
 
@@ -760,7 +753,6 @@ mod tests {
         Notification {
             id: 0,
             app_name: "Test".to_string(),
-            app_icon: None,
             summary: summary.to_string(),
             body: String::new(),
             urgency: Urgency::Normal,

@@ -9,10 +9,10 @@ type Handler = dyn Fn(String) -> Result<(), String> + Send + Sync + 'static;
 
 /// Path of the Unix domain socket used to talk to the running bar server.
 pub fn socket_path() -> PathBuf {
-    if let Ok(dir) = std::env::var("XDG_RUNTIME_DIR") {
-        if !dir.is_empty() {
-            return PathBuf::from(dir).join("gpui-shell.sock");
-        }
+    if let Ok(dir) = std::env::var("XDG_RUNTIME_DIR")
+        && !dir.is_empty()
+    {
+        return PathBuf::from(dir).join("gpui-shell.sock");
     }
     PathBuf::from("/tmp/gpui-shell.sock")
 }

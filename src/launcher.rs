@@ -2,8 +2,8 @@
 //!
 //! This module deliberately knows nothing about GPUI or the island: it walks the
 //! freedesktop desktop-entry locations, builds a searchable catalog, and spawns
-//! processes. Keeping it independent means other views (a calendar, a settings
-//! pane) can reuse the same catalog later.
+//! processes. Keeping it independent means other views can reuse the same
+//! catalog later.
 
 use std::collections::HashSet;
 use std::io;
@@ -20,12 +20,6 @@ pub struct AppEntry {
     pub name: String,
     /// Optional short description from the entry's `Comment` key.
     pub comment: Option<String>,
-    /// Optional icon name or path from the entry's `Icon` key.
-    ///
-    /// Captured for a future icon renderer; the text-only launcher doesn't draw
-    /// it yet.
-    #[allow(dead_code)]
-    pub icon: Option<String>,
     /// Command and arguments, with field codes such as `%U` already resolved.
     exec: Vec<String>,
 }
@@ -164,7 +158,6 @@ impl Catalog {
                     .comment(&locales)
                     .map(|comment| comment.trim().to_string())
                     .filter(|comment| !comment.is_empty()),
-                icon: entry.icon().map(str::to_string),
                 exec,
             });
         }
@@ -273,7 +266,6 @@ mod tests {
         super::AppEntry {
             name: name.to_string(),
             comment: None,
-            icon: None,
             exec: vec![name.to_string()],
         }
     }

@@ -1,6 +1,6 @@
 use gpui::{Global, Hsla, Pixels, Size, px};
 
-use crate::glyphs::{FONT_FAMILY, GlyphSlots, Severity};
+use crate::glyphs::{FONT_FAMILY, GlyphSet, Severity};
 
 /// Number of scalar channels the animator drives: the two size components and
 /// the hue/saturation/lightness/alpha of each color.
@@ -45,13 +45,14 @@ pub fn notifications_size() -> Size<Pixels> {
 /// A notification summary temporarily shown in place of the clock.
 ///
 /// The compact island grows horizontally to fit the summary, so it can be read
-/// without changing the bar's height.
+/// without changing the bar's height. A toast replaces the status dot as well
+/// as the clock, so its width is the only thing the island has to fit.
 #[derive(Clone, Debug)]
 pub struct Toast {
     /// Summary text (already flattened to a single line).
     pub summary: String,
     /// Width in px of the summary at the bar's text size, including horizontal
-    /// breathing room but excluding the status dot on the right.
+    /// breathing room.
     pub width: Pixels,
 }
 
@@ -72,9 +73,6 @@ pub enum IslandMode {
     Tray,
     /// Expanded notification center.
     Notifications,
-    /// Reserved for a future calendar view; not implemented.
-    #[allow(dead_code)]
-    Calendar,
 }
 
 /// The visual state of the island as it is drawn.
@@ -153,7 +151,7 @@ pub struct Settings {
     /// `resize` command updates this.
     pub normal_size: Size<Pixels>,
     /// Detailed conditions listed on the overview screen.
-    pub glyphs: GlyphSlots,
+    pub glyphs: GlyphSet,
     /// Coarse health dot drawn to the right of the clock.
     pub severity: Severity,
     /// Notification summary currently replacing the clock, if any.
@@ -189,7 +187,7 @@ impl Settings {
             mode: IslandMode::Normal,
             overlay_mode: IslandMode::Normal,
             normal_size: appearance.size,
-            glyphs: GlyphSlots::default(),
+            glyphs: GlyphSet::default(),
             severity: Severity::None,
             toast: None,
             overlay_size: appearance.size,
@@ -220,8 +218,7 @@ impl Settings {
             IslandMode::Launcher => launcher_size(),
             IslandMode::Tray => tray_size(),
             IslandMode::Notifications => notifications_size(),
-            // The calendar is not implemented; it reuses the normal size for now.
-            IslandMode::Normal | IslandMode::Calendar => self.normal_size_with_status(),
+            IslandMode::Normal => self.normal_size_with_status(),
         }
     }
 }
@@ -277,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn detailed_glyphs_no_longer_widen_the_bar() {
+    fn detailed_glyphs_do_not_widen_the_bar() {
         let mut settings = Settings::new();
         settings.glyphs.set(Glyph::BatteryLow);
         settings.glyphs.set(Glyph::Unread);

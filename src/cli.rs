@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand};
 use gpui::Hsla;
 
-use crate::glyphs::{Glyph, Severity, Side};
+use crate::glyphs::{Glyph, Severity};
 
 /// A layer-shell island whose appearance can be driven from the command line.
 ///
@@ -33,10 +33,10 @@ pub enum Command {
 
     /// Expand the island into the overview hub.
     ///
-    /// Shows the other panels as app-like squares in a row. Use Left/Right to
-    /// select a square and Enter to open it, or press `l`, `t`, or `n` to open
-    /// the launcher, tray, or notifications directly. Escape closes the hub.
-    /// Invoking this while the overview is already open does nothing.
+    /// Shows the other panels as a vertical list. Use Up/Down to select a row
+    /// and Enter to open it, or press `l`, `t`, or `n` to open the launcher,
+    /// tray, or notifications directly. Escape closes the hub. Invoking this
+    /// while the overview is already open does nothing.
     Overview,
 
     /// Expand the island into an application launcher.
@@ -55,7 +55,7 @@ pub enum Command {
 
     /// Expand the island into the notification center.
     ///
-    /// Lists unread desktop notifications. Enter dismisses the selected one,
+    /// Lists stored desktop notifications. Enter dismisses the selected one,
     /// Ctrl+D dismisses all, and Escape closes the panel. Invoking this while
     /// the center is already open does nothing. The shell receives
     /// notifications only when it owns the
@@ -80,15 +80,14 @@ pub enum Command {
 
     /// Manage the detailed conditions listed on the overview screen.
     ///
-    /// Each glyph belongs to a side (machine state or inbox), which keeps the
-    /// command shape stable, but the compact bar no longer draws them: open
-    /// the overview to see every active condition with a readable label.
+    /// The compact bar only shows the severity dot. Open the overview to see
+    /// every active condition with a readable label.
     ///
     /// Examples:
-    ///   gpui-shell glyph set left battery-low
-    ///   gpui-shell glyph set right unread
-    ///   gpui-shell glyph clear left battery-low
-    ///   gpui-shell glyph clear right
+    ///   gpui-shell glyph set battery-low
+    ///   gpui-shell glyph set unread
+    ///   gpui-shell glyph clear battery-low
+    ///   gpui-shell glyph clear
     Glyph {
         #[command(subcommand)]
         action: GlyphAction,
@@ -97,43 +96,27 @@ pub enum Command {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum GlyphAction {
-    /// Activate a glyph in its side's slot.
+    /// Activate a glyph.
     Set {
-        /// Side the glyph belongs to.
-        side: Side,
         /// Glyph to activate.
         glyph: Glyph,
     },
 
-    /// Deactivate a glyph, or every glyph on a side.
+    /// Deactivate a glyph, or every glyph when omitted.
     Clear {
-        /// Side to clear.
-        side: Side,
-        /// Glyph to deactivate; omit to clear the whole side.
+        /// Glyph to deactivate; omit to clear all glyphs.
         glyph: Option<Glyph>,
     },
 }
 
 impl Command {
-    /// Rejects a glyph command that names a glyph from the other side.
+    /// Rejects commands that cannot be applied.
     pub fn validate(&self) -> Result<(), String> {
-        let Command::Glyph { action } = self else {
-            return Ok(());
-        };
-
-        let (side, glyph) = match action {
-            GlyphAction::Set { side, glyph } => (*side, Some(*glyph)),
-            GlyphAction::Clear { side, glyph } => (*side, *glyph),
-        };
-
-        if let Some(glyph) = glyph
-            && glyph.side() != side
+        if let Command::Resize { width, height } = self
+            && (!width.is_finite() || !height.is_finite() || *width <= 0.0 || *height <= 0.0)
         {
             return Err(format!(
-                "`{}` belongs in the {} slot, not the {} slot",
-                glyph.name(),
-                glyph.side().name(),
-                side.name()
+                "invalid size {width}x{height}; width and height must be positive finite numbers"
             ));
         }
 

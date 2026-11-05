@@ -66,7 +66,7 @@ pub fn subscribe() -> async_channel::Receiver<Volume> {
         subscribers
     });
 
-    subscribers.lock().unwrap().push(sender);
+    crate::sync::lock(subscribers).push(sender);
     receiver
 }
 
@@ -96,7 +96,7 @@ impl Volumes {
         }
         self.last_sent = Some(volume);
 
-        let mut subscribers = self.subscribers.lock().unwrap();
+        let mut subscribers = crate::sync::lock(&self.subscribers);
         // Windows can be re-created, so drop subscribers whose receiver is gone.
         subscribers.retain(|sender| !sender.is_closed());
         for sender in subscribers.iter() {

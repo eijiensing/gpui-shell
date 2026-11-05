@@ -107,16 +107,18 @@ pub fn run() {
         cx.spawn(async move |cx| {
             while let Ok(command) = command_rx.recv().await {
                 cx.update(|cx| {
-                    apply_command(cx, command);
-                    start_animation(cx);
+                    if apply_command(cx, command) {
+                        start_animation(cx);
+                    }
                 });
             }
         })
         .detach();
 
         // Raise the low-battery glyph whenever the battery drops to the
-        // threshold, and clear it again once it recovers. Desktops report
-        // `Battery::Absent`, which simply leaves the glyph clear.
+        // threshold, and clear it again once the battery starts charging or
+        // recovers. Desktops report `Battery::Absent`, which simply leaves the
+        // glyph clear.
         let battery_rx = battery::subscribe();
         cx.spawn(async move |cx| {
             while let Ok(state) = battery_rx.recv().await {
@@ -151,8 +153,8 @@ pub fn run() {
     });
 }
 
-/// Shows or hides a detailed glyph. Glyphs no longer change the compact size
-/// (they are only drawn on the overview), but the overview still has to redraw.
+/// Shows or hides a detailed glyph. Glyphs only appear on the overview, so
+/// this redraws the islands and leaves the compact size alone.
 fn set_glyph(cx: &mut App, glyph: Glyph, active: bool) {
     {
         let settings = cx.global_mut::<Settings>();
@@ -165,13 +167,16 @@ fn set_glyph(cx: &mut App, glyph: Glyph, active: bool) {
         } else {
             settings.glyphs.clear(glyph);
         }
-
-        let target = settings.target_size();
-        settings.target.size = target;
     }
 
-    grow_surface(cx);
-    start_animation(cx);
+    redraw_islands(cx);
+}
+
+/// Requests a redraw of every island without starting a size animation.
+fn redraw_islands(cx: &mut App) {
+    for handle in island_windows(cx) {
+        let _ = handle.update(cx, |_island, _window, cx| cx.notify());
+    }
 }
 
 /// Hides or reveals the bar on the output whose focused window is
@@ -404,10 +409,17 @@ fn toast_width(cx: &App, summary: &str) -> f32 {
 }
 
 /// Updates the target state in response to a command.
-fn apply_command(cx: &mut App, command: Command) {
+///
+/// Returns whether the appearance or mode changed and therefore needs an
+/// animation. Glyph changes only affect the overview content.
+fn apply_command(cx: &mut App, command: Command) -> bool {
     match command {
         Command::Resize { width, height } => {
             // `resize` redefines the compact size, not the overlay's.
+            if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
+                eprintln!("gpui-shell: ignoring invalid size {width}x{height}");
+                return false;
+            }
             let new_size = Size::new(px(width), px(height));
             {
                 let settings = cx.global_mut::<Settings>();
@@ -416,9 +428,16 @@ fn apply_command(cx: &mut App, command: Command) {
                 settings.target.size = target;
             }
             grow_surface(cx);
+            true
         }
-        Command::Color { color } => cx.global_mut::<Settings>().target.background = color,
-        Command::TextColor { color } => cx.global_mut::<Settings>().target.text_color = color,
+        Command::Color { color } => {
+            cx.global_mut::<Settings>().target.background = color;
+            true
+        }
+        Command::TextColor { color } => {
+            cx.global_mut::<Settings>().target.text_color = color;
+            true
+        }
         Command::Status { severity } => {
             {
                 let settings = cx.global_mut::<Settings>();
@@ -429,23 +448,38 @@ fn apply_command(cx: &mut App, command: Command) {
                 settings.target.size = target;
             }
             grow_surface(cx);
+            true
         }
         Command::Glyph { action } => {
-            let settings = cx.global_mut::<Settings>();
-            match action {
-                GlyphAction::Set { glyph, .. } => settings.glyphs.set(glyph),
-                GlyphAction::Clear { side, glyph } => match glyph {
-                    Some(glyph) => settings.glyphs.clear(glyph),
-                    None => settings.glyphs.clear_side(side),
-                },
+            {
+                let settings = cx.global_mut::<Settings>();
+                match action {
+                    GlyphAction::Set { glyph } => settings.glyphs.set(glyph),
+                    GlyphAction::Clear { glyph } => match glyph {
+                        Some(glyph) => settings.glyphs.clear(glyph),
+                        None => settings.glyphs.clear_all(),
+                    },
+                }
             }
-            // Detailed glyphs only appear on the overview, so the compact size
-            // is unchanged. The redraw is requested by `start_animation`.
+            redraw_islands(cx);
+            false
         }
-        Command::Overview => open_overlay(cx, IslandMode::Overview),
-        Command::Launcher => open_overlay(cx, IslandMode::Launcher),
-        Command::Tray => open_overlay(cx, IslandMode::Tray),
-        Command::Notifications => open_overlay(cx, IslandMode::Notifications),
+        Command::Overview => {
+            open_overlay(cx, IslandMode::Overview);
+            true
+        }
+        Command::Launcher => {
+            open_overlay(cx, IslandMode::Launcher);
+            true
+        }
+        Command::Tray => {
+            open_overlay(cx, IslandMode::Tray);
+            true
+        }
+        Command::Notifications => {
+            open_overlay(cx, IslandMode::Notifications);
+            true
+        }
     }
 }
 
@@ -485,7 +519,7 @@ fn open_overlay(cx: &mut App, mode: IslandMode) {
                 IslandMode::Launcher => island.prepare_launcher(cx),
                 IslandMode::Tray => island.prepare_tray(cx),
                 IslandMode::Notifications => island.prepare_notifications(cx),
-                IslandMode::Normal | IslandMode::Calendar => {}
+                IslandMode::Normal => {}
             })
             .ok();
     }
@@ -737,7 +771,6 @@ mod tests {
         Notification {
             id: 1,
             app_name: String::new(),
-            app_icon: None,
             summary: summary.to_string(),
             body: body.to_string(),
             urgency: Urgency::Normal,

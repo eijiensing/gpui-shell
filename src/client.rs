@@ -5,7 +5,7 @@ pub fn run(line: String) -> ! {
     match ipc::send_command(&line) {
         Ok(response) => {
             print!("{response}");
-            let ok = response.starts_with("ok");
+            let ok = response.trim() == "ok";
             std::process::exit(if ok { 0 } else { 1 });
         }
         Err(err) => {

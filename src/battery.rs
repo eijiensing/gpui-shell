@@ -51,19 +51,17 @@ impl Battery {
 
     /// Whether the battery is actively charging. Always false without a
     /// battery.
-    ///
-    /// The island only needs the charge level for its low-battery glyph, so
-    /// this is currently exposed for other consumers.
-    #[allow(dead_code)]
     pub fn charging(self) -> bool {
         matches!(self, Battery::Present { charging: true, .. })
     }
 
-    /// Whether the charge is at or below [`LOW_PERCENT`].
+    /// Whether the charge is at or below [`LOW_PERCENT`] and the battery is
+    /// not charging.
     ///
-    /// A desktop is never low.
+    /// A desktop is never low, and a charging battery is recovering rather
+    /// than running out.
     pub fn is_low(self) -> bool {
-        self.percent().is_some_and(|percent| percent <= LOW_PERCENT)
+        self.percent().is_some_and(|percent| percent <= LOW_PERCENT) && !self.charging()
     }
 }
 
@@ -95,9 +93,9 @@ pub fn subscribe() -> async_channel::Receiver<Battery> {
         subscribers
     });
 
-    subscribers.lock().unwrap().push(sender.clone());
+    crate::sync::lock(subscribers).push(sender.clone());
 
-    if let Some(state) = *LAST_STATE.get_or_init(|| Mutex::new(None)).lock().unwrap() {
+    if let Some(state) = *crate::sync::lock(LAST_STATE.get_or_init(|| Mutex::new(None))) {
         let _ = sender.try_send(state);
     }
 
@@ -117,7 +115,7 @@ fn watch(subscribers: &Subscribers) {
         let state = current();
         if last_sent != Some(state) {
             last_sent = Some(state);
-            *LAST_STATE.get_or_init(|| Mutex::new(None)).lock().unwrap() = Some(state);
+            *crate::sync::lock(LAST_STATE.get_or_init(|| Mutex::new(None))) = Some(state);
             publish(subscribers, state);
         }
 
@@ -127,7 +125,7 @@ fn watch(subscribers: &Subscribers) {
 
 /// Fans `state` out to every live subscriber.
 fn publish(subscribers: &Subscribers, state: Battery) {
-    let mut subscribers = subscribers.lock().unwrap();
+    let mut subscribers = crate::sync::lock(subscribers);
     // Windows can be re-created, so drop subscribers whose receiver is gone.
     subscribers.retain(|sender| !sender.is_closed());
     for sender in subscribers.iter() {
@@ -303,6 +301,13 @@ mod tests {
             !Battery::Present {
                 percent: LOW_PERCENT + 1,
                 charging: false
+            }
+            .is_low()
+        );
+        assert!(
+            !Battery::Present {
+                percent: LOW_PERCENT,
+                charging: true
             }
             .is_low()
         );
