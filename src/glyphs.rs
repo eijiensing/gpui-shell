@@ -1,8 +1,8 @@
 //! Status indicators for the compact dot and the overview screen.
 //!
 //! The compact island shows a single [`Severity`] dot to the right of the
-//! clock. Detailed conditions ([`Glyph`]) are listed on the overview screen,
-//! where there is enough room to render legible icons and labels.
+//! clock. Detailed conditions ([`Glyph`]) are listed as small icons on the
+//! overview screen, where there is enough room to render them legibly.
 //!
 //! Several detailed conditions can be active at once; [`GlyphSet::active`]
 //! exposes all of them for the overview.
@@ -63,7 +63,8 @@ impl Severity {
 
 /// A detailed condition listed on the overview screen.
 ///
-/// The names are also the CLI values (`battery-low`, `wifi-down`, ...).
+/// The declaration names are also the CLI values (`battery-low`, `wifi-down`,
+/// ...).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Glyph {
     /// Battery is low.
@@ -101,17 +102,6 @@ impl Glyph {
             Glyph::BluetoothOff => "\u{f294}",
             Glyph::Unread => "\u{f111}",
             Glyph::Dnd => "\u{f1f7}",
-        }
-    }
-
-    /// Readable name shown next to the icon on the overview.
-    pub fn label(self) -> &'static str {
-        match self {
-            Glyph::BatteryLow => "Battery low",
-            Glyph::WifiDown => "Wifi down",
-            Glyph::BluetoothOff => "Bluetooth off",
-            Glyph::Unread => "Unread",
-            Glyph::Dnd => "Do not disturb",
         }
     }
 

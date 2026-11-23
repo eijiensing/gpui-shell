@@ -41,6 +41,8 @@ pub struct Island {
     display_id: Option<DisplayId>,
     /// Current wall-clock time, refreshed once a second.
     time: String,
+    /// Current date shown on the overview, formatted like `6 Nov 金`.
+    date: String,
     /// What normal mode shows right now.
     indicator: NormalIndicator,
     /// Bumped on every volume change so a superseded revert timer is ignored.
@@ -83,10 +85,13 @@ impl Island {
         subscribe_notifications: bool,
         cx: &mut Context<Self>,
     ) -> Self {
+        let now = Local::now();
+
         Self {
             role,
             display_id,
-            time: Local::now().format("%H:%M").to_string(),
+            time: now.format("%H:%M").to_string(),
+            date: overview::format_date(&now),
             indicator: NormalIndicator::Clock,
             generation: 0,
             launcher: launcher::Launcher::new(cx.focus_handle()),
@@ -188,12 +193,15 @@ impl Island {
 
                 // A window may be re-created (e.g. when keyboard interactivity
                 // changes); stop ticking once this island's entity is gone.
-                // The clock only shows minutes, so redraw when the minute
-                // changes instead of once per second.
+                // The clock only shows minutes, so redraw when the minute or
+                // the day changes instead of once per second.
                 let updated = island.update(cx, |island, cx| {
-                    let now = Local::now().format("%H:%M").to_string();
-                    if island.time != now {
-                        island.time = now;
+                    let now = Local::now();
+                    let time = now.format("%H:%M").to_string();
+                    let date = overview::format_date(&now);
+                    if island.time != time || island.date != date {
+                        island.time = time;
+                        island.date = date;
                         cx.notify();
                     }
                 });

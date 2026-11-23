@@ -12,7 +12,7 @@ use crate::launcher::Catalog;
 use crate::notifications::{Notification, Urgency};
 
 use super::notifications::{filter_notifications, relative_time};
-use super::overview::OverviewCommand;
+use super::overview::{OverviewCommand, format_date};
 use super::search::SearchState;
 use super::{Island, IslandRole};
 
@@ -77,6 +77,12 @@ fn overview_commands_are_reachable_by_their_initial() {
         Some(OverviewCommand::Notifications)
     );
     assert_eq!(OverviewCommand::from_initial('x'), None);
+}
+
+#[test]
+fn overview_date_uses_a_short_month_and_japanese_weekday() {
+    let date = Local.with_ymd_and_hms(2026, 11, 6, 12, 0, 0).unwrap();
+    assert_eq!(format_date(&date), "6 Nov 金");
 }
 
 #[test]

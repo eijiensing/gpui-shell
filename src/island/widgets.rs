@@ -17,7 +17,6 @@ pub(super) struct Palette {
     pub border: Hsla,
     pub selection: Hsla,
     pub danger: Hsla,
-    pub warning: Hsla,
 }
 
 impl Palette {
@@ -29,7 +28,6 @@ impl Palette {
             border: island.text_color.opacity(alpha * 0.25),
             selection: island.text_color.opacity(alpha * 0.15),
             danger: gpui::red().opacity(alpha),
-            warning: gpui::yellow().opacity(alpha),
         }
     }
 }

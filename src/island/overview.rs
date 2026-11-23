@@ -1,4 +1,5 @@
-use gpui::{AnyElement, Context, FocusHandle, Hsla, KeyDownEvent, div, prelude::*, px};
+use chrono::{DateTime, Datelike, Local};
+use gpui::{AnyElement, Context, FocusHandle, FontWeight, KeyDownEvent, div, prelude::*, px};
 
 use crate::appearance::{Appearance, IslandMode, Settings};
 use crate::glyphs::{self, Glyph};
@@ -8,8 +9,8 @@ use super::widgets::{Palette, panel_footer};
 
 /// A panel reachable from the overview hub.
 ///
-/// The declaration order is the order the rows are shown in, so the hub reads
-/// top to bottom like the launcher list.
+/// The declaration order is also the left-to-right order of the command
+/// buttons in the top-right corner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum OverviewCommand {
     Launcher,
@@ -24,16 +25,7 @@ impl OverviewCommand {
         OverviewCommand::Notifications,
     ];
 
-    /// Caption shown next to the icon.
-    fn label(self) -> &'static str {
-        match self {
-            OverviewCommand::Launcher => "Launcher",
-            OverviewCommand::Tray => "Tray",
-            OverviewCommand::Notifications => "Notifications",
-        }
-    }
-
-    /// Nerd Font codepoint drawn at the start of the row.
+    /// Nerd Font codepoint drawn inside the circular command button.
     fn icon(self) -> &'static str {
         match self {
             OverviewCommand::Launcher => "\u{f009}",
@@ -42,7 +34,8 @@ impl OverviewCommand {
         }
     }
 
-    /// Shortcut letter shown on the right of the row and handled as the hotkey.
+    /// Shortcut letter shown on the square key below the circle and handled as
+    /// the hotkey.
     fn initial(self) -> char {
         match self {
             OverviewCommand::Launcher => 'l',
@@ -71,30 +64,32 @@ impl OverviewCommand {
 pub(super) struct Overview {
     /// Focus target for key handling; the hub has no text field.
     pub(super) focus: FocusHandle,
-    /// Index into [`OverviewCommand::ALL`] of the highlighted row.
-    selected: usize,
 }
 
 impl Overview {
     pub(super) fn new(focus: FocusHandle) -> Self {
-        Self { focus, selected: 0 }
-    }
-
-    fn selected_command(&self) -> OverviewCommand {
-        OverviewCommand::ALL[self.selected.min(OverviewCommand::ALL.len() - 1)]
-    }
-
-    fn move_selection(&mut self, delta: isize) {
-        let last = OverviewCommand::ALL.len() as isize - 1;
-        self.selected = (self.selected as isize + delta).clamp(0, last) as usize;
+        Self { focus }
     }
 }
 
+/// Formats the overview date as e.g. `6 Nov 金`.
+///
+/// The day is not zero-padded and the month stays in its short English form;
+/// only the weekday is localized to its single-character Japanese form.
+pub(super) fn format_date(now: &DateTime<Local>) -> String {
+    const WEEKDAYS: [&str; 7] = ["月", "火", "水", "木", "金", "土", "日"];
+
+    format!(
+        "{} {} {}",
+        now.day(),
+        now.format("%b"),
+        WEEKDAYS[now.weekday().num_days_from_monday() as usize]
+    )
+}
+
 impl Island {
-    /// Resets the overview hub to its first row. Called on the transient
-    /// overlay surface when the overview is requested.
+    /// Redraws the overview when the transient overlay surface is requested.
     pub fn prepare_overview(&mut self, cx: &mut Context<Self>) {
-        self.overview.selected = 0;
         cx.notify();
     }
 
@@ -105,20 +100,6 @@ impl Island {
 
         match keystroke.key.as_str() {
             "escape" => return self.request_close(cx),
-            "enter" => {
-                let command = self.overview.selected_command();
-                return self.open_overview_command(command, cx);
-            }
-            "left" | "up" => {
-                self.overview.move_selection(-1);
-                cx.notify();
-                return;
-            }
-            "right" | "down" => {
-                self.overview.move_selection(1);
-                cx.notify();
-                return;
-            }
             // Leave Tab to GPUI's focus navigation.
             "tab" => return,
             _ => {}
@@ -142,7 +123,8 @@ impl Island {
         cx.defer(move |cx| crate::server::open_panel(cx, command.mode()));
     }
 
-    /// The overview hub: every panel as a row in a vertical list.
+    /// The overview hub: a status block on the left and the command buttons on
+    /// the right.
     pub(super) fn render_overview(
         &self,
         progress: f32,
@@ -150,153 +132,179 @@ impl Island {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = Palette::new(progress, island);
-
-        let rows = OverviewCommand::ALL
-            .into_iter()
-            .enumerate()
-            .map(|(index, command)| {
-                let selected = index == self.overview.selected;
-                let label_color = if selected { colors.text } else { colors.muted };
-
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .w_full()
-                    .px(px(10.0))
-                    .py(px(8.0))
-                    .flex_shrink_0()
-                    .rounded_md()
-                    .when(selected, |row| row.bg(colors.selection))
-                    .child(
-                        // Icon and name form the left group; the hotkey badge is
-                        // pushed to the far right by `justify_between`.
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .font_family(glyphs::FONT_FAMILY)
-                                    .text_size(px(18.0))
-                                    .line_height(px(20.0))
-                                    .text_color(colors.text)
-                                    .child(command.icon()),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(label_color)
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .min_w_0()
-                                    .child(command.label()),
-                            ),
-                    )
-                    .child(
-                        // Hotkey hint doubles as the shortcut, so the row needs
-                        // no search field to be discoverable.
-                        div()
-                            .flex_shrink_0()
-                            .px(px(6.0))
-                            .rounded_xs()
-                            .bg(colors.border)
-                            .text_xs()
-                            .text_color(label_color)
-                            .child(command.initial().to_ascii_uppercase().to_string()),
-                    )
-                    .into_any_element()
-            });
-
-        let hint = "↑/↓ select · Enter open · or press L / T / N · esc close";
-
         let active: Vec<Glyph> = cx.global::<Settings>().glyphs.active().collect();
+
+        let hint = "Press L / T / N · esc close";
 
         div()
             .flex()
             .flex_col()
             .gap_2()
             .size_full()
-            .p(px(10.0))
+            .p(px(14.0))
             .track_focus(&self.overview.focus)
             .on_key_down(cx.listener(Self::on_key_down))
-            .child(div().text_xs().text_color(colors.muted).child("Overview"))
-            .child(overview_status(active, colors))
             .child(
                 div()
-                    .id("overview-list")
                     .flex()
-                    .flex_col()
-                    .gap_1()
+                    .flex_row()
+                    .items_start()
+                    .justify_between()
+                    .gap_4()
                     .w_full()
                     .flex_1()
-                    .overflow_y_scroll()
-                    .children(rows),
+                    .child(overview_status(&self.time, &self.date, active, colors))
+                    .child(overview_commands(colors)),
             )
             .child(panel_footer(None, hint, colors))
             .into_any_element()
     }
 }
 
-/// The detailed conditions shown on the overview, or a calm note when none
-/// are active.
+/// The three circular command buttons with their square keycaps below.
 ///
-/// This is the place to see *what* is wrong, while the compact dot only says
-/// how urgent it is.
-fn overview_status(active: Vec<Glyph>, colors: Palette) -> AnyElement {
-    if active.is_empty() {
-        return div()
+/// Both rows use the same button size and gap, so each key sits directly
+/// under its command. The keycaps show the shortcut that opens each panel.
+fn overview_commands(colors: Palette) -> AnyElement {
+    let circles = OverviewCommand::ALL.into_iter().map(|command| {
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(40.0))
+            .h(px(40.0))
             .flex_shrink_0()
-            .text_xs()
-            .text_color(colors.muted)
-            .child("All clear")
-            .into_any_element();
-    }
+            .rounded(px(8.0))
+            .bg(colors.text.opacity(0.2))
+            .font_family(glyphs::FONT_FAMILY)
+            .text_size(px(24.0))
+            .line_height(px(16.0))
+            .text_color(colors.text)
+            .child(command.icon())
+            .into_any_element()
+    });
+
+    let keys = OverviewCommand::ALL.into_iter().map(|command| {
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(24.0))
+            .h(px(24.0))
+            .mx(px(8.0))
+            .my(px(6.0))
+            .flex_shrink_0()
+            .rounded_sm()
+            .bg(colors.text.opacity(0.12))
+            .text_size(px(12.0))
+            .line_height(px(8.0))
+            .text_color(colors.text)
+            .child(command.initial().to_ascii_uppercase().to_string())
+            .into_any_element()
+    });
 
     div()
         .flex()
-        .flex_row()
-        .flex_wrap()
+        .flex_col()
         .items_center()
-        .gap_x(px(12.0))
-        .gap_y(px(4.0))
+        .gap_2()
         .flex_shrink_0()
-        .children(active.into_iter().map(|glyph| {
+        .child(
             div()
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_1()
-                .child(
-                    div()
-                        .font_family(glyphs::FONT_FAMILY)
-                        .text_size(px(14.0))
-                        .line_height(px(14.0))
-                        .text_color(glyph_tint(glyph, colors))
-                        .child(glyph.icon()),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(colors.muted)
-                        .whitespace_nowrap()
-                        .child(glyph.label()),
-                )
-                .into_any_element()
-        }))
+                .gap_2()
+                .children(circles),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .children(keys),
+        )
         .into_any_element()
 }
 
-/// Colours the detailed glyphs so urgent conditions stand out from informative
-/// ones at a glance.
-fn glyph_tint(glyph: Glyph, colors: Palette) -> Hsla {
-    match glyph {
-        Glyph::BatteryLow => colors.danger,
-        Glyph::WifiDown => colors.warning,
-        Glyph::BluetoothOff | Glyph::Unread | Glyph::Dnd => colors.text,
-    }
+/// Width shared by the clock and the date below it.
+const STATUS_WIDTH: f32 = 100.0;
+
+/// The left side of the overview: the clock, the date below it, and the row of
+/// active condition glyphs (or a calm note when none are active).
+fn overview_status(time: &str, date: &str, active: Vec<Glyph>, colors: Palette) -> AnyElement {
+    let glyphs: Vec<AnyElement> = if active.is_empty() {
+        vec![
+            div()
+                .text_xs()
+                .text_color(colors.muted)
+                .child("All clear")
+                .into_any_element(),
+        ]
+    } else {
+        active
+            .into_iter()
+            .map(|glyph| {
+                div()
+                    .font_family(glyphs::FONT_FAMILY)
+                    .text_size(px(12.0))
+                    .line_height(px(12.0))
+                    .text_color(colors.muted)
+                    .child(glyph.icon())
+                    .into_any_element()
+            })
+            .collect()
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .items_start()
+        .w(px(STATUS_WIDTH))
+        .min_w_0()
+        .flex_shrink_0()
+        .child(
+            div()
+                .w_full()
+                .text_center()
+                .text_size(px(34.0))
+                .line_height(px(36.0))
+                .font_weight(FontWeight::BOLD)
+                .text_color(colors.text)
+                .whitespace_nowrap()
+                .child(time.to_string()),
+        )
+        .child(
+            // Spread the three date parts across the clock's width so the two
+            // lines share the same left and right edges.
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .w_full()
+                .text_size(px(12.0))
+                .line_height(px(20.0))
+                .text_color(colors.muted)
+                .whitespace_nowrap()
+                .children(date.split(' ').map(|part| {
+                    div()
+                        .flex_shrink_0()
+                        .child(part.to_string())
+                        .into_any_element()
+                })),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap_x(px(8.0))
+                .gap_y(px(2.0))
+                .mt(px(8.0))
+                .children(glyphs),
+        )
+        .into_any_element()
 }

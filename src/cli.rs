@@ -33,10 +33,10 @@ pub enum Command {
 
     /// Expand the island into the overview hub.
     ///
-    /// Shows the other panels as a vertical list. Use Up/Down to select a row
-    /// and Enter to open it, or press `l`, `t`, or `n` to open the launcher,
-    /// tray, or notifications directly. Escape closes the hub. Invoking this
-    /// while the overview is already open does nothing.
+    /// Shows the clock, date, active conditions, and command buttons for the
+    /// other panels. Press `l`, `t`, or `n` to open the launcher, tray, or
+    /// notifications directly. Escape closes the hub. Invoking this while the
+    /// overview is already open does nothing.
     Overview,
 
     /// Expand the island into an application launcher.
@@ -81,7 +81,7 @@ pub enum Command {
     /// Manage the detailed conditions listed on the overview screen.
     ///
     /// The compact bar only shows the severity dot. Open the overview to see
-    /// every active condition with a readable label.
+    /// every active condition as a small grey icon.
     ///
     /// Examples:
     ///   gpui-shell glyph set battery-low
