@@ -42,6 +42,11 @@ pub fn notifications_size() -> Size<Pixels> {
     Size::new(px(480.0), px(600.0))
 }
 
+/// Expanded size used by the Wi-Fi screen.
+pub fn wifi_size() -> Size<Pixels> {
+    Size::new(px(420.0), px(480.0))
+}
+
 /// A notification summary temporarily shown in place of the clock.
 ///
 /// The compact island grows horizontally to fit the summary, so it can be read
@@ -73,6 +78,8 @@ pub enum IslandMode {
     Tray,
     /// Expanded notification center.
     Notifications,
+    /// Expanded Wi-Fi screen.
+    Wifi,
 }
 
 /// The visual state of the island as it is drawn.
@@ -218,6 +225,7 @@ impl Settings {
             IslandMode::Launcher => launcher_size(),
             IslandMode::Tray => tray_size(),
             IslandMode::Notifications => notifications_size(),
+            IslandMode::Wifi => wifi_size(),
             IslandMode::Normal => self.normal_size_with_status(),
         }
     }

@@ -5,7 +5,13 @@ use crate::appearance::{Appearance, Settings};
 
 use super::Island;
 use super::search::SearchState;
-use super::tray::TrayMessage;
+
+/// One-line feedback shown under an overlay panel's list, replacing the key
+/// hints until the next action.
+pub(super) struct PanelMessage {
+    pub(super) text: String,
+    pub(super) error: bool,
+}
 
 /// Colours derived from the island appearance at a given reveal progress.
 ///
@@ -98,7 +104,7 @@ impl Island {
 
 /// Footer that shows a panel message, or the key hints when there is none.
 pub(super) fn panel_footer(
-    message: Option<&TrayMessage>,
+    message: Option<&PanelMessage>,
     hint: &str,
     colors: Palette,
 ) -> AnyElement {

@@ -4,7 +4,7 @@ use crate::appearance::Appearance;
 use crate::status_notifier::{self, MenuEntry};
 
 use super::super::widgets::{Palette, panel_footer, status_message};
-use super::TrayMessage;
+use super::super::widgets::PanelMessage;
 use crate::island::Island;
 
 /// An item's DBusMenu opened in place.
@@ -16,7 +16,7 @@ pub(super) struct MenuView {
     loading: bool,
     error: Option<String>,
     search: super::super::search::SearchState,
-    message: Option<TrayMessage>,
+    message: Option<PanelMessage>,
     /// Identifies this menu instance so a late reply cannot populate a newer
     /// menu opened for the same item.
     generation: u64,
@@ -144,7 +144,7 @@ impl Island {
         if !entry.enabled {
             let text = format!("{} is disabled", entry.label);
             if let Some(menu) = &mut self.tray.menu {
-                menu.message = Some(TrayMessage { text, error: false });
+                menu.message = Some(PanelMessage { text, error: false });
             }
             cx.notify();
             return;
@@ -172,15 +172,15 @@ impl Island {
                         return;
                     }
                     menu.message = Some(match result {
-                        Ok(Ok(())) => TrayMessage {
+                        Ok(Ok(())) => PanelMessage {
                             text: format!("Selected {label}"),
                             error: false,
                         },
-                        Ok(Err(err)) => TrayMessage {
+                        Ok(Err(err)) => PanelMessage {
                             text: format!("Couldn't select {label}: {err}"),
                             error: true,
                         },
-                        Err(_) => TrayMessage {
+                        Err(_) => PanelMessage {
                             text: "menu request was cancelled".to_string(),
                             error: true,
                         },

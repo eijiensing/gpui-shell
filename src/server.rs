@@ -79,6 +79,10 @@ pub fn run() {
     // reports that instead of silently dropping notifications.
     crate::notifications::start();
 
+    // Connect to NetworkManager before the Wi-Fi screen or the `wifi-down`
+    // glyph need it.
+    crate::network::start();
+
     // Walk the desktop-entry locations once, before any window exists, so the
     // launcher never touches the filesystem from the render path.
     let catalog = Catalog::discover();
@@ -123,6 +127,17 @@ pub fn run() {
         cx.spawn(async move |cx| {
             while let Ok(state) = battery_rx.recv().await {
                 cx.update(|cx| set_glyph(cx, Glyph::BatteryLow, state.is_low()));
+            }
+        })
+        .detach();
+
+        // Raise the `wifi-down` glyph while a Wi-Fi device exists but is off
+        // or joined to nothing; clear it once it reconnects or is turned
+        // back on. Machines with no Wi-Fi hardware never see it.
+        let wifi_rx = crate::network::subscribe();
+        cx.spawn(async move |cx| {
+            while let Ok(down) = wifi_rx.recv().await {
+                cx.update(|cx| set_glyph(cx, Glyph::WifiDown, down));
             }
         })
         .detach();
@@ -480,6 +495,10 @@ fn apply_command(cx: &mut App, command: Command) -> bool {
             open_overlay(cx, IslandMode::Notifications);
             true
         }
+        Command::Wifi => {
+            open_overlay(cx, IslandMode::Wifi);
+            true
+        }
     }
 }
 
@@ -519,6 +538,7 @@ fn open_overlay(cx: &mut App, mode: IslandMode) {
                 IslandMode::Launcher => island.prepare_launcher(cx),
                 IslandMode::Tray => island.prepare_tray(cx),
                 IslandMode::Notifications => island.prepare_notifications(cx),
+                IslandMode::Wifi => island.prepare_wifi(cx),
                 IslandMode::Normal => {}
             })
             .ok();

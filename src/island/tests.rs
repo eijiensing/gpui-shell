@@ -76,6 +76,10 @@ fn overview_commands_are_reachable_by_their_initial() {
         OverviewCommand::from_initial('n'),
         Some(OverviewCommand::Notifications)
     );
+    assert_eq!(
+        OverviewCommand::from_initial('w'),
+        Some(OverviewCommand::Wifi)
+    );
     assert_eq!(OverviewCommand::from_initial('x'), None);
 }
 

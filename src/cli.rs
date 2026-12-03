@@ -63,6 +63,18 @@ pub enum Command {
     /// owns it, the panel reports that.
     Notifications,
 
+    /// Expand the island into the Wi-Fi screen.
+    ///
+    /// Lists access points the Wi-Fi device currently sees, strongest first,
+    /// with the active network (if any) pinned to the top. Enter joins the
+    /// highlighted network, prompting for a password if it is secured and has
+    /// no saved profile; Enter on the active network disconnects it instead.
+    /// `f` forgets a saved network's profile, `r` asks NetworkManager to scan
+    /// again, and `w` turns the radio on or off. Invoking this while the
+    /// screen is already open does nothing. Machines with no Wi-Fi hardware
+    /// get a screen that says so.
+    Wifi,
+
     /// Set the compact status dot drawn to the right of the clock.
     ///
     /// The dot has four stages: `none`, `info`, `warn`, and `critical`. It is

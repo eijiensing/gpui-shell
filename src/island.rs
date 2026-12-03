@@ -16,6 +16,7 @@ mod search;
 mod tests;
 mod tray;
 mod widgets;
+mod wifi;
 
 use normal::NormalIndicator;
 use widgets::{display_matches_output, overlay_progress};
@@ -51,6 +52,7 @@ pub struct Island {
     tray: tray::Tray,
     notifications: notifications::NotificationPanel,
     overview: overview::Overview,
+    wifi: wifi::WifiPanel,
 }
 
 /// Which kind of surface an [`Island`] drives.
@@ -74,6 +76,7 @@ impl Island {
         if role == IslandRole::Overlay {
             island.start_tray_refresh(cx);
             island.start_notification_updates(cx);
+            island.start_wifi_refresh(cx);
         }
 
         island
@@ -101,6 +104,7 @@ impl Island {
                 subscribe_notifications,
             ),
             overview: overview::Overview::new(cx.focus_handle()),
+            wifi: wifi::WifiPanel::new(cx.focus_handle()),
         }
     }
 
@@ -127,6 +131,7 @@ impl Island {
     fn request_close(&mut self, cx: &mut Context<Self>) {
         self.launcher.reset_transient();
         self.tray.reset_transient();
+        self.wifi.reset_transient();
         cx.defer(crate::server::close_overlay);
     }
 
@@ -142,6 +147,7 @@ impl Island {
             IslandMode::Launcher => self.on_launcher_key_down(event, cx),
             IslandMode::Tray => self.on_tray_key_down(event, cx),
             IslandMode::Notifications => self.on_notifications_key_down(event, cx),
+            IslandMode::Wifi => self.on_wifi_key_down(event, cx),
             IslandMode::Normal => {}
         }
     }
@@ -267,6 +273,7 @@ impl Render for Island {
                 IslandMode::Launcher => Some(self.launcher.focus.clone()),
                 IslandMode::Tray => Some(self.tray.focus.clone()),
                 IslandMode::Notifications => Some(self.notifications.focus.clone()),
+                IslandMode::Wifi => Some(self.wifi.focus.clone()),
                 IslandMode::Normal => None,
             };
             if let Some(focus) = focus
@@ -323,6 +330,7 @@ impl Render for Island {
                         IslandMode::Notifications => {
                             self.render_notifications(progress, island, cx)
                         }
+                        IslandMode::Wifi => self.render_wifi(progress, island, cx),
                         IslandMode::Normal => self.render_normal(cx),
                     }
                 } else {

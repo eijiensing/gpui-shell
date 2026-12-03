@@ -12,6 +12,7 @@ use crate::status_notifier::{self, Item};
 
 use super::Island;
 use super::search::SearchState;
+use super::widgets::PanelMessage;
 use menu::MenuView;
 
 /// Which list the tray is showing.
@@ -23,12 +24,6 @@ pub(super) enum TrayTab {
     Processes,
 }
 
-/// One-line feedback shown under a tray list.
-pub(super) struct TrayMessage {
-    pub(super) text: String,
-    pub(super) error: bool,
-}
-
 /// System-tray-specific interaction state, owned per window.
 pub(super) struct Tray {
     /// Focus target shared by the item, menu, and process search fields.
@@ -36,7 +31,7 @@ pub(super) struct Tray {
     /// Which list is showing when no menu is open.
     tab: TrayTab,
     /// One-line feedback shown under the current list.
-    message: Option<TrayMessage>,
+    message: Option<PanelMessage>,
     /// Error reported by the D-Bus side, if any.
     service_error: Option<String>,
 
@@ -132,7 +127,7 @@ impl Tray {
             && !self.items.iter().any(|item| item.key == menu.item_key)
         {
             self.menu = None;
-            self.message = Some(TrayMessage {
+            self.message = Some(PanelMessage {
                 text: "The status item disappeared".to_string(),
                 error: true,
             });

@@ -9,6 +9,7 @@ mod glyphs;
 mod ipc;
 mod island;
 mod launcher;
+mod network;
 mod niri;
 mod notifications;
 mod process;

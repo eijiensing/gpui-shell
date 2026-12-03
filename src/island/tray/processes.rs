@@ -6,7 +6,7 @@ use crate::appearance::{Appearance, IslandMode, Settings};
 use crate::process::Processes;
 
 use super::super::widgets::{Palette, panel_footer, status_message};
-use super::TrayMessage;
+use super::super::widgets::PanelMessage;
 use crate::island::Island;
 
 /// How long after a stop request the tray rescans processes, so a process that
@@ -122,14 +122,14 @@ impl Island {
             Ok(()) => {
                 let signal = if force { "SIGKILL" } else { "SIGTERM" };
                 eprintln!("gpui-shell: sent {signal} to {name} ({pid})");
-                self.tray.message = Some(TrayMessage {
+                self.tray.message = Some(PanelMessage {
                     text: format!("Sent {signal} to {name}"),
                     error: false,
                 });
             }
             Err(err) => {
                 eprintln!("gpui-shell: failed to stop {name} ({pid}): {err}");
-                self.tray.message = Some(TrayMessage {
+                self.tray.message = Some(PanelMessage {
                     text: format!("Couldn't stop {name}: {err}"),
                     error: true,
                 });

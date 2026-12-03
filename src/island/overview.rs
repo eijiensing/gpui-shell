@@ -16,13 +16,15 @@ pub(super) enum OverviewCommand {
     Launcher,
     Tray,
     Notifications,
+    Wifi,
 }
 
 impl OverviewCommand {
-    const ALL: [OverviewCommand; 3] = [
+    const ALL: [OverviewCommand; 4] = [
         OverviewCommand::Launcher,
         OverviewCommand::Tray,
         OverviewCommand::Notifications,
+        OverviewCommand::Wifi,
     ];
 
     /// Nerd Font codepoint drawn inside the circular command button.
@@ -31,6 +33,7 @@ impl OverviewCommand {
             OverviewCommand::Launcher => "\u{f009}",
             OverviewCommand::Tray => "\u{f0ca}",
             OverviewCommand::Notifications => "\u{f0f3}",
+            OverviewCommand::Wifi => "\u{f1eb}",
         }
     }
 
@@ -41,6 +44,7 @@ impl OverviewCommand {
             OverviewCommand::Launcher => 'l',
             OverviewCommand::Tray => 't',
             OverviewCommand::Notifications => 'n',
+            OverviewCommand::Wifi => 'w',
         }
     }
 
@@ -50,6 +54,7 @@ impl OverviewCommand {
             OverviewCommand::Launcher => IslandMode::Launcher,
             OverviewCommand::Tray => IslandMode::Tray,
             OverviewCommand::Notifications => IslandMode::Notifications,
+            OverviewCommand::Wifi => IslandMode::Wifi,
         }
     }
 
@@ -134,7 +139,7 @@ impl Island {
         let colors = Palette::new(progress, island);
         let active: Vec<Glyph> = cx.global::<Settings>().glyphs.active().collect();
 
-        let hint = "Press L / T / N · esc close";
+        let hint = "Press L / T / N / W · esc close";
 
         div()
             .flex()

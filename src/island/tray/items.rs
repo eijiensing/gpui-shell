@@ -4,7 +4,7 @@ use crate::appearance::{Appearance, IslandMode, Settings};
 use crate::status_notifier;
 
 use super::super::widgets::{Palette, panel_footer, status_message};
-use super::TrayMessage;
+use super::super::widgets::PanelMessage;
 use super::menu::MenuView;
 use crate::island::Island;
 
@@ -104,7 +104,7 @@ impl Island {
         let menu_path = item.menu_path.clone();
         let generation = self.tray.generation;
 
-        self.tray.message = Some(TrayMessage {
+        self.tray.message = Some(PanelMessage {
             text: "Quitting…".to_string(),
             error: false,
         });
@@ -119,12 +119,12 @@ impl Island {
                         return;
                     }
                     island.tray.message = Some(match result {
-                        Ok(Ok(text)) => TrayMessage { text, error: false },
-                        Ok(Err(err)) => TrayMessage {
+                        Ok(Ok(text)) => PanelMessage { text, error: false },
+                        Ok(Err(err)) => PanelMessage {
                             text: format!("Couldn't quit: {err}"),
                             error: true,
                         },
-                        Err(_) => TrayMessage {
+                        Err(_) => PanelMessage {
                             text: "quit request was cancelled".to_string(),
                             error: true,
                         },
@@ -219,7 +219,7 @@ impl Island {
                         {
                             return;
                         }
-                        island.tray.message = Some(TrayMessage {
+                        island.tray.message = Some(PanelMessage {
                             text: format!("Couldn't {action} item: {err}"),
                             error: true,
                         });
