@@ -7,6 +7,11 @@ use crate::glyphs::{self, Glyph};
 use super::Island;
 use super::widgets::{Palette, panel_footer};
 
+/// Family used only for the large weekday kanji centerpiece; distinct from
+/// [`glyphs::FONT_FAMILY`] because it needs real CJK coverage and a genuine
+/// black weight, which the Nerd Font mono's CJK fallback does not have.
+const KANJI_FONT_FAMILY: &str = "Zen Kaku Gothic New";
+
 /// A panel reachable from the overview hub.
 ///
 /// The declaration order is also the left-to-right order of the command
@@ -140,6 +145,7 @@ impl Island {
         let active: Vec<Glyph> = cx.global::<Settings>().glyphs.active().collect();
 
         let hint = "Press L / T / N / W · esc close";
+        let (date, weekday) = self.date.rsplit_once(' ').unwrap_or((&self.date, ""));
 
         div()
             .flex()
@@ -158,7 +164,15 @@ impl Island {
                     .gap_4()
                     .w_full()
                     .flex_1()
-                    .child(overview_status(&self.time, &self.date, active, colors))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(weekday_centerpiece(weekday, colors))
+                            .child(overview_status(&self.time, date, active, colors)),
+                    )
                     .child(overview_commands(colors)),
             )
             .child(panel_footer(None, hint, colors))
@@ -235,6 +249,25 @@ fn overview_commands(colors: Palette) -> AnyElement {
 
 /// Width shared by the clock and the date below it.
 const STATUS_WIDTH: f32 = 100.0;
+
+/// The large single-kanji weekday glyph that anchors the overview's left
+/// side, drawn in a genuine CJK font so bold weight actually renders bold.
+fn weekday_centerpiece(weekday: &str, colors: Palette) -> AnyElement {
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+        .w(px(52.0))
+        .h(px(84.0))
+        .font_family(KANJI_FONT_FAMILY)
+        .font_weight(FontWeight::BLACK)
+        .text_size(px(52.0))
+        .line_height(px(52.0))
+        .text_color(colors.text)
+        .child(weekday.to_string())
+        .into_any_element()
+}
 
 /// The left side of the overview: the clock, the date below it, and the row of
 /// active condition glyphs (or a calm note when none are active).

@@ -24,7 +24,7 @@ pub fn default_normal_size() -> Size<Pixels> {
 
 /// Expanded size used by the overview hub.
 pub fn overview_size() -> Size<Pixels> {
-    Size::new(px(320.0), px(150.0))
+    Size::new(px(380.0), px(150.0))
 }
 
 /// Expanded size used by the application launcher.
