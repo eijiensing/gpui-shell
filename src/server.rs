@@ -5,8 +5,8 @@ use chrono::{DateTime, Local};
 use clap::Parser;
 use gpui::layer_shell::{Anchor, KeyboardInteractivity, LayerShellOptions};
 use gpui::{
-    App, AppContext, DisplayId, Global, Pixels, Size, WindowBounds, WindowHandle, WindowKind,
-    WindowOptions, font, point, px,
+    App, AppContext, DisplayId, Global, Pixels, QuitMode, Size, WindowBounds, WindowHandle,
+    WindowKind, WindowOptions, font, point, px,
 };
 use gpui_platform::application;
 
@@ -88,6 +88,14 @@ pub fn run() {
     let catalog = Catalog::discover();
 
     application().run(move |cx: &mut App| {
+        // Both bar windows close whenever every output disconnects at once
+        // (e.g. turning off both monitors), which would otherwise hit zero
+        // open windows and quit the whole server under gpui's default
+        // last-window-closed behavior. The display-reconciliation loop below
+        // reopens bars once a display comes back, so only an explicit quit
+        // should end the process.
+        cx.set_quit_mode(QuitMode::Explicit);
+
         cx.set_global(Settings::new());
         cx.set_global(Animation::new(cx.global::<Settings>().current));
         cx.set_global(Toasts::default());
