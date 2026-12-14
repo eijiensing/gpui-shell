@@ -110,6 +110,13 @@ impl Island {
         cx.notify();
     }
 
+    /// Rescans installed applications, in case the catalog was built before an
+    /// application was installed, then re-applies the current filter.
+    fn refresh_catalog(&mut self, cx: &mut Context<Self>) {
+        cx.set_global(Catalog::discover());
+        self.refilter_launcher(cx);
+    }
+
     /// Moves the highlighted row by `delta`, clamped to the result list.
     fn move_launcher_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
         self.launcher.search.move_selection(delta);
@@ -145,6 +152,43 @@ impl Island {
         }
     }
 
+    /// Shown instead of the result list when a query matches nothing: the
+    /// catalog may simply be stale, so offer a rescan.
+    fn render_no_matches(&self, colors: Palette, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .flex_1()
+            .w_full()
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(colors.muted)
+                    .child("No matching applications"),
+            )
+            .child(
+                div()
+                    .id("launcher-refresh")
+                    .cursor_pointer()
+                    .px(px(12.0))
+                    .py(px(6.0))
+                    .rounded_md()
+                    .border_1()
+                    .border_color(colors.border)
+                    .text_sm()
+                    .text_color(colors.text)
+                    .hover(|style| style.bg(colors.selection))
+                    .on_click(cx.listener(|island, _event, _window, cx| {
+                        island.refresh_catalog(cx);
+                    }))
+                    .child("Refresh"),
+            )
+            .into_any_element()
+    }
+
     /// The expanded search view.
     pub(super) fn render_launcher(
         &self,
@@ -167,12 +211,11 @@ impl Island {
         let body: AnyElement = if let Some(error) = self.launcher.error.clone() {
             status_message(error, colors.muted)
         } else if self.launcher.search.results.is_empty() {
-            let message = if has_query {
-                "No matching applications".to_string()
+            if has_query {
+                self.render_no_matches(colors, cx)
             } else {
-                "No applications found".to_string()
-            };
-            status_message(message, colors.muted)
+                status_message("No applications found".to_string(), colors.muted)
+            }
         } else {
             // Only render the rows in (and just around) the viewport. The
             // catalog is small enough to search eagerly, but laying out and
