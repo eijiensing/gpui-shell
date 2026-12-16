@@ -4,6 +4,7 @@ mod audio;
 mod battery;
 mod cli;
 mod client;
+mod config;
 mod easing;
 mod glyphs;
 mod ipc;
@@ -16,6 +17,7 @@ mod process;
 mod server;
 mod status_notifier;
 mod sync;
+mod theme;
 
 use clap::Parser;
 

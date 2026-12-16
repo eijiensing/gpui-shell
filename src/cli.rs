@@ -90,6 +90,37 @@ pub enum Command {
         severity: Severity,
     },
 
+    /// Expand the island into the settings panel.
+    ///
+    /// Lists shell preferences, including the active theme. Enter opens the
+    /// highlighted setting; the theme entry opens the theme picker. Escape
+    /// closes the panel. Invoking this while the panel is already open does
+    /// nothing.
+    Settings,
+
+    /// Expand the island into the theme picker.
+    ///
+    /// Shows every available theme as a card with its wallpaper and color
+    /// palette. Arrow keys move the selection, Enter applies the highlighted
+    /// theme (recoloring the shell, setting the desktop background, and
+    /// updating alacritty/niri/neovim), and Escape closes the picker without
+    /// changing anything. Invoking this while the picker is already open does
+    /// nothing.
+    Theme,
+
+    /// Apply a theme by name without opening the picker, e.g. from a script.
+    ///
+    /// The shell's IPC transport splits each request on whitespace, so a
+    /// display name with spaces (as shown in the picker) won't survive the
+    /// trip; use the slug instead (lowercase, spaces replaced with `-`).
+    ///
+    /// Examples:
+    ///   gpui-shell theme-set tokyo-night
+    ThemeSet {
+        /// Theme name or slug, e.g. `tokyo-night` for "Tokyo Night".
+        name: String,
+    },
+
     /// Manage the detailed conditions listed on the overview screen.
     ///
     /// The compact bar only shows the severity dot. Open the overview to see

@@ -14,11 +14,13 @@ use crate::animation::Animation;
 use crate::appearance::{IslandMode, NORMAL_TEXT_SIZE, Settings, TEXT_FONT_FAMILY, Toast};
 use crate::battery;
 use crate::cli::{Cli, Command, GlyphAction};
+use crate::config::{self, ShellConfig};
 use crate::glyphs::Glyph;
 use crate::ipc;
 use crate::island::{Island, IslandRole};
 use crate::launcher::Catalog;
 use crate::notifications::{self, Notification, Update};
+use crate::theme::{self, ThemeCatalog};
 
 /// How often to look for newly connected displays.
 const DISPLAY_POLL: Duration = Duration::from_millis(500);
@@ -96,10 +98,38 @@ pub fn run() {
         // should end the process.
         cx.set_quit_mode(QuitMode::Explicit);
 
-        cx.set_global(Settings::new());
+        // Resolve the persisted theme before the first window opens, so the
+        // very first frame is already in the right colors instead of easing
+        // up from the black/white default.
+        let config = config::load();
+        let theme_catalog = ThemeCatalog::build(&config.themes);
+        let initial_theme = theme_catalog
+            .by_name(&config.theme)
+            .or_else(|| theme_catalog.themes().first())
+            .cloned();
+
+        let mut settings = Settings::new();
+        if let Some(theme) = &initial_theme {
+            settings.current.background = theme.background;
+            settings.current.text_color = theme.foreground;
+            settings.target.background = theme.background;
+            settings.target.text_color = theme.foreground;
+        }
+
+        cx.set_global(settings);
         cx.set_global(Animation::new(cx.global::<Settings>().current));
         cx.set_global(Toasts::default());
         cx.set_global(catalog);
+        cx.set_global(theme_catalog);
+        cx.set_global(config);
+
+        // Re-applies the persisted theme to the desktop (wallpaper,
+        // alacritty, niri, neovim) on every launch, so they stay in step even
+        // if one of those files was reset or hand-edited since the shell last
+        // ran.
+        if let Some(theme) = &initial_theme {
+            theme::targets::apply_all(theme);
+        }
 
         // Show arriving notifications as compact toasts and keep the unread
         // glyph in step with the notification store.
@@ -507,7 +537,50 @@ fn apply_command(cx: &mut App, command: Command) -> bool {
             open_overlay(cx, IslandMode::Wifi);
             true
         }
+        Command::Settings => {
+            open_overlay(cx, IslandMode::Settings);
+            true
+        }
+        Command::Theme => {
+            open_overlay(cx, IslandMode::ThemePicker);
+            true
+        }
+        Command::ThemeSet { name } => {
+            // `apply_theme` starts its own animation, so the command loop
+            // does not need to start a second one.
+            apply_theme(cx, &name);
+            false
+        }
     }
+}
+
+/// Applies the theme named `name`: recolors the island, persists it as the
+/// active theme, and runs every `theme::targets` integration (wallpaper,
+/// alacritty, niri, neovim). A no-op, reported to stderr, if the catalog has
+/// no theme with that name.
+pub(crate) fn apply_theme(cx: &mut App, name: &str) {
+    let Some(theme) = cx.global::<ThemeCatalog>().by_name(name).cloned() else {
+        eprintln!("gpui-shell: no theme named {name:?}");
+        return;
+    };
+
+    {
+        let settings = cx.global_mut::<Settings>();
+        settings.target.background = theme.background;
+        settings.target.text_color = theme.foreground;
+    }
+    start_animation(cx);
+
+    let mut config = cx.global::<ShellConfig>().clone();
+    if config.theme != theme.name {
+        config.theme = theme.name.clone();
+        if let Err(err) = config::save(&config) {
+            eprintln!("gpui-shell: couldn't save settings: {err}");
+        }
+        cx.set_global(config);
+    }
+
+    theme::targets::apply_all(&theme);
 }
 
 /// Switches to an overlay mode and expands the island.
@@ -547,6 +620,8 @@ fn open_overlay(cx: &mut App, mode: IslandMode) {
                 IslandMode::Tray => island.prepare_tray(cx),
                 IslandMode::Notifications => island.prepare_notifications(cx),
                 IslandMode::Wifi => island.prepare_wifi(cx),
+                IslandMode::Settings => island.prepare_settings(cx),
+                IslandMode::ThemePicker => island.prepare_theme_picker(cx),
                 IslandMode::Normal => {}
             })
             .ok();

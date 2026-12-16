@@ -2223,6 +2223,7 @@ dependencies = [
  "gpui_platform",
  "libc",
  "pipewire",
+ "serde",
  "serde_json",
  "uuid",
  "zbus",

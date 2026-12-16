@@ -23,8 +23,12 @@ pub fn default_normal_size() -> Size<Pixels> {
 }
 
 /// Expanded size used by the overview hub.
+///
+/// Widened (not heightened — the hub's vertical footprint is part of the
+/// island's core shape) to fit the settings and theme command buttons
+/// alongside the original four.
 pub fn overview_size() -> Size<Pixels> {
-    Size::new(px(380.0), px(150.0))
+    Size::new(px(500.0), px(150.0))
 }
 
 /// Expanded size used by the application launcher.
@@ -45,6 +49,17 @@ pub fn notifications_size() -> Size<Pixels> {
 /// Expanded size used by the Wi-Fi screen.
 pub fn wifi_size() -> Size<Pixels> {
     Size::new(px(420.0), px(480.0))
+}
+
+/// Expanded size used by the settings panel.
+pub fn settings_size() -> Size<Pixels> {
+    Size::new(px(420.0), px(480.0))
+}
+
+/// Expanded size used by the theme picker. Wider than the other panels so its
+/// wallpaper/swatch cards have room to sit two to a row.
+pub fn theme_picker_size() -> Size<Pixels> {
+    Size::new(px(520.0), px(480.0))
 }
 
 /// A notification summary temporarily shown in place of the clock.
@@ -80,6 +95,10 @@ pub enum IslandMode {
     Notifications,
     /// Expanded Wi-Fi screen.
     Wifi,
+    /// Expanded settings panel.
+    Settings,
+    /// Expanded theme picker.
+    ThemePicker,
 }
 
 /// The visual state of the island as it is drawn.
@@ -226,6 +245,8 @@ impl Settings {
             IslandMode::Tray => tray_size(),
             IslandMode::Notifications => notifications_size(),
             IslandMode::Wifi => wifi_size(),
+            IslandMode::Settings => settings_size(),
+            IslandMode::ThemePicker => theme_picker_size(),
             IslandMode::Normal => self.normal_size_with_status(),
         }
     }

@@ -12,8 +12,10 @@ mod normal;
 mod notifications;
 mod overview;
 mod search;
+mod settings;
 #[cfg(test)]
 mod tests;
+mod theme_picker;
 mod tray;
 mod widgets;
 mod wifi;
@@ -53,6 +55,8 @@ pub struct Island {
     notifications: notifications::NotificationPanel,
     overview: overview::Overview,
     wifi: wifi::WifiPanel,
+    settings: settings::SettingsPanel,
+    theme_picker: theme_picker::ThemePickerPanel,
 }
 
 /// Which kind of surface an [`Island`] drives.
@@ -105,6 +109,8 @@ impl Island {
             ),
             overview: overview::Overview::new(cx.focus_handle()),
             wifi: wifi::WifiPanel::new(cx.focus_handle()),
+            settings: settings::SettingsPanel::new(cx.focus_handle()),
+            theme_picker: theme_picker::ThemePickerPanel::new(cx.focus_handle()),
         }
     }
 
@@ -132,6 +138,8 @@ impl Island {
         self.launcher.reset_transient();
         self.tray.reset_transient();
         self.wifi.reset_transient();
+        self.settings.reset_transient();
+        self.theme_picker.reset_transient();
         cx.defer(crate::server::close_overlay);
     }
 
@@ -148,6 +156,8 @@ impl Island {
             IslandMode::Tray => self.on_tray_key_down(event, cx),
             IslandMode::Notifications => self.on_notifications_key_down(event, cx),
             IslandMode::Wifi => self.on_wifi_key_down(event, cx),
+            IslandMode::Settings => self.on_settings_key_down(event, cx),
+            IslandMode::ThemePicker => self.on_theme_picker_key_down(event, cx),
             IslandMode::Normal => {}
         }
     }
@@ -274,6 +284,8 @@ impl Render for Island {
                 IslandMode::Tray => Some(self.tray.focus.clone()),
                 IslandMode::Notifications => Some(self.notifications.focus.clone()),
                 IslandMode::Wifi => Some(self.wifi.focus.clone()),
+                IslandMode::Settings => Some(self.settings.focus.clone()),
+                IslandMode::ThemePicker => Some(self.theme_picker.focus.clone()),
                 IslandMode::Normal => None,
             };
             if let Some(focus) = focus
@@ -331,6 +343,8 @@ impl Render for Island {
                             self.render_notifications(progress, island, cx)
                         }
                         IslandMode::Wifi => self.render_wifi(progress, island, cx),
+                        IslandMode::Settings => self.render_settings(progress, island, cx),
+                        IslandMode::ThemePicker => self.render_theme_picker(progress, island, cx),
                         IslandMode::Normal => self.render_normal(cx),
                     }
                 } else {

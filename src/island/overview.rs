@@ -22,14 +22,18 @@ pub(super) enum OverviewCommand {
     Tray,
     Notifications,
     Wifi,
+    Settings,
+    Theme,
 }
 
 impl OverviewCommand {
-    const ALL: [OverviewCommand; 4] = [
+    const ALL: [OverviewCommand; 6] = [
         OverviewCommand::Launcher,
         OverviewCommand::Tray,
         OverviewCommand::Notifications,
         OverviewCommand::Wifi,
+        OverviewCommand::Settings,
+        OverviewCommand::Theme,
     ];
 
     /// Nerd Font codepoint drawn inside the circular command button.
@@ -39,6 +43,8 @@ impl OverviewCommand {
             OverviewCommand::Tray => "\u{f0ca}",
             OverviewCommand::Notifications => "\u{f0f3}",
             OverviewCommand::Wifi => "\u{f1eb}",
+            OverviewCommand::Settings => "\u{f013}",
+            OverviewCommand::Theme => "\u{f1fc}",
         }
     }
 
@@ -50,6 +56,8 @@ impl OverviewCommand {
             OverviewCommand::Tray => 't',
             OverviewCommand::Notifications => 'n',
             OverviewCommand::Wifi => 'w',
+            OverviewCommand::Settings => 's',
+            OverviewCommand::Theme => 'p',
         }
     }
 
@@ -60,6 +68,8 @@ impl OverviewCommand {
             OverviewCommand::Tray => IslandMode::Tray,
             OverviewCommand::Notifications => IslandMode::Notifications,
             OverviewCommand::Wifi => IslandMode::Wifi,
+            OverviewCommand::Settings => IslandMode::Settings,
+            OverviewCommand::Theme => IslandMode::ThemePicker,
         }
     }
 
@@ -144,7 +154,7 @@ impl Island {
         let colors = Palette::new(progress, island);
         let active: Vec<Glyph> = cx.global::<Settings>().glyphs.active().collect();
 
-        let hint = "Press L / T / N / W · esc close";
+        let hint = "Press L / T / N / W / S / P · esc close";
         let (date, weekday) = self.date.rsplit_once(' ').unwrap_or((&self.date, ""));
 
         div()
