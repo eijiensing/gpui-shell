@@ -22,18 +22,24 @@ pub(super) enum OverviewCommand {
     Tray,
     Notifications,
     Wifi,
+    Bluetooth,
+    Mixer,
     Settings,
     Theme,
+    Power,
 }
 
 impl OverviewCommand {
-    const ALL: [OverviewCommand; 6] = [
+    const ALL: [OverviewCommand; 9] = [
         OverviewCommand::Launcher,
         OverviewCommand::Tray,
         OverviewCommand::Notifications,
         OverviewCommand::Wifi,
+        OverviewCommand::Bluetooth,
+        OverviewCommand::Mixer,
         OverviewCommand::Settings,
         OverviewCommand::Theme,
+        OverviewCommand::Power,
     ];
 
     /// Nerd Font codepoint drawn inside the circular command button.
@@ -43,8 +49,11 @@ impl OverviewCommand {
             OverviewCommand::Tray => "\u{f0ca}",
             OverviewCommand::Notifications => "\u{f0f3}",
             OverviewCommand::Wifi => "\u{f1eb}",
+            OverviewCommand::Bluetooth => "\u{f294}",
+            OverviewCommand::Mixer => "\u{f028}",
             OverviewCommand::Settings => "\u{f013}",
             OverviewCommand::Theme => "\u{f1fc}",
+            OverviewCommand::Power => "\u{f011}",
         }
     }
 
@@ -56,8 +65,11 @@ impl OverviewCommand {
             OverviewCommand::Tray => 't',
             OverviewCommand::Notifications => 'n',
             OverviewCommand::Wifi => 'w',
+            OverviewCommand::Bluetooth => 'b',
+            OverviewCommand::Mixer => 'v',
             OverviewCommand::Settings => 's',
             OverviewCommand::Theme => 'p',
+            OverviewCommand::Power => 'x',
         }
     }
 
@@ -68,8 +80,11 @@ impl OverviewCommand {
             OverviewCommand::Tray => IslandMode::Tray,
             OverviewCommand::Notifications => IslandMode::Notifications,
             OverviewCommand::Wifi => IslandMode::Wifi,
+            OverviewCommand::Bluetooth => IslandMode::Bluetooth,
+            OverviewCommand::Mixer => IslandMode::Mixer,
             OverviewCommand::Settings => IslandMode::Settings,
             OverviewCommand::Theme => IslandMode::ThemePicker,
+            OverviewCommand::Power => IslandMode::Power,
         }
     }
 
@@ -154,7 +169,7 @@ impl Island {
         let colors = Palette::new(progress, island);
         let active: Vec<Glyph> = cx.global::<Settings>().glyphs.active().collect();
 
-        let hint = "Press L / T / N / W / S / P · esc close";
+        let hint = "Press L / T / N / W / B / V / S / P / X · esc close";
         let (date, weekday) = self.date.rsplit_once(' ').unwrap_or((&self.date, ""));
 
         div()
@@ -296,8 +311,8 @@ fn overview_status(time: &str, date: &str, active: Vec<Glyph>, colors: Palette) 
             .map(|glyph| {
                 div()
                     .font_family(glyphs::FONT_FAMILY)
-                    .text_size(px(12.0))
-                    .line_height(px(12.0))
+                    .text_size(px(16.0))
+                    .line_height(px(16.0))
                     .text_color(colors.muted)
                     .child(glyph.icon())
                     .into_any_element()

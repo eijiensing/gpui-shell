@@ -12,15 +12,25 @@ use super::widgets::{Palette, panel_footer};
 enum SettingsItem {
     Theme,
     ClockSeconds,
+    /// Wireless keyboard/mouse battery levels. A pure readout — unlike the
+    /// other rows, its value comes from `peripheral_battery::snapshot()`
+    /// rather than `ShellConfig`, so it's special-cased in `render_settings`
+    /// instead of going through `value`.
+    Peripherals,
 }
 
 impl SettingsItem {
-    const ALL: [SettingsItem; 2] = [SettingsItem::Theme, SettingsItem::ClockSeconds];
+    const ALL: [SettingsItem; 3] = [
+        SettingsItem::Theme,
+        SettingsItem::ClockSeconds,
+        SettingsItem::Peripherals,
+    ];
 
     fn label(self) -> &'static str {
         match self {
             SettingsItem::Theme => "Theme",
             SettingsItem::ClockSeconds => "Clock seconds",
+            SettingsItem::Peripherals => "Peripherals",
         }
     }
 
@@ -30,8 +40,26 @@ impl SettingsItem {
             SettingsItem::ClockSeconds => {
                 if config.clock_seconds { "On".to_string() } else { "Off".to_string() }
             }
+            SettingsItem::Peripherals => peripherals_value(),
         }
     }
+}
+
+/// Current peripheral battery readings, formatted for the settings row.
+fn peripherals_value() -> String {
+    let peripherals = crate::peripheral_battery::snapshot();
+    if peripherals.is_empty() {
+        return "—".to_string();
+    }
+
+    peripherals
+        .iter()
+        .map(|peripheral| match peripheral.percent {
+            Some(percent) => format!("{} {percent}%", peripheral.label),
+            None => format!("{} —", peripheral.label),
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// Settings-panel interaction state, owned per overlay window.
@@ -97,6 +125,8 @@ impl Island {
                 cx.set_global(config);
                 cx.notify();
             }
+            // A pure readout; nothing to open or toggle.
+            SettingsItem::Peripherals => {}
         }
     }
 

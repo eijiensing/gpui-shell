@@ -80,7 +80,19 @@ fn overview_commands_are_reachable_by_their_initial() {
         OverviewCommand::from_initial('w'),
         Some(OverviewCommand::Wifi)
     );
-    assert_eq!(OverviewCommand::from_initial('x'), None);
+    assert_eq!(
+        OverviewCommand::from_initial('b'),
+        Some(OverviewCommand::Bluetooth)
+    );
+    assert_eq!(
+        OverviewCommand::from_initial('v'),
+        Some(OverviewCommand::Mixer)
+    );
+    assert_eq!(
+        OverviewCommand::from_initial('x'),
+        Some(OverviewCommand::Power)
+    );
+    assert_eq!(OverviewCommand::from_initial('z'), None);
 }
 
 #[test]

@@ -75,6 +75,27 @@ pub enum Command {
     /// get a screen that says so.
     Wifi,
 
+    /// Expand the island into the Bluetooth screen.
+    ///
+    /// Lists devices BlueZ currently knows about (paired or freshly
+    /// discovered), connected first. Enter joins a paired device, or
+    /// disconnects it if already connected; a device that isn't paired yet
+    /// needs pairing by some other means first (e.g. `bluetoothctl`) since
+    /// this screen doesn't implement BlueZ's pairing agent. `f` forgets
+    /// (unpairs) the highlighted device, `r` scans for nearby devices again,
+    /// and `p` turns the radio on or off. Invoking this while the screen is
+    /// already open does nothing. Machines with no Bluetooth adapter get a
+    /// screen that says so.
+    Bluetooth,
+
+    /// Expand the island into the volume/output mixer.
+    ///
+    /// Lists output devices (press Tab for input devices instead), the
+    /// default marked with a checkmark. Enter switches the default device;
+    /// Left/Right steps the highlighted device's volume. Invoking this while
+    /// the mixer is already open does nothing.
+    Mixer,
+
     /// Set the compact status dot drawn to the right of the clock.
     ///
     /// The dot has four stages: `none`, `info`, `warn`, and `critical`. It is
@@ -120,6 +141,16 @@ pub enum Command {
         /// Theme name or slug, e.g. `tokyo-night` for "Tokyo Night".
         name: String,
     },
+
+    /// Expand the island into the power/session menu.
+    ///
+    /// Lists Lock, Suspend, Reboot, and Shut down. Enter runs Lock
+    /// immediately; the other three arm on the first Enter and run on a
+    /// second press on the same row (shown as "Confirm?"), so a stray Enter
+    /// can't suspend/reboot/power off the machine. Escape cancels an armed
+    /// action, or closes the panel if none is armed. Invoking this while the
+    /// panel is already open does nothing.
+    Power,
 
     /// Manage the detailed conditions listed on the overview screen.
     ///

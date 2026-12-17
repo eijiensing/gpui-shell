@@ -25,10 +25,11 @@ pub fn default_normal_size() -> Size<Pixels> {
 /// Expanded size used by the overview hub.
 ///
 /// Widened (not heightened — the hub's vertical footprint is part of the
-/// island's core shape) to fit the settings and theme command buttons
-/// alongside the original four.
+/// island's core shape) to fit every command button in one row: the status
+/// block (~160px) plus one 40px circle per button (9, each with an 8px gap)
+/// plus padding and the row's own gap, with a little slack.
 pub fn overview_size() -> Size<Pixels> {
-    Size::new(px(500.0), px(150.0))
+    Size::new(px(640.0), px(150.0))
 }
 
 /// Expanded size used by the application launcher.
@@ -51,6 +52,16 @@ pub fn wifi_size() -> Size<Pixels> {
     Size::new(px(420.0), px(480.0))
 }
 
+/// Expanded size used by the Bluetooth screen.
+pub fn bluetooth_size() -> Size<Pixels> {
+    Size::new(px(420.0), px(480.0))
+}
+
+/// Expanded size used by the volume/output mixer.
+pub fn mixer_size() -> Size<Pixels> {
+    Size::new(px(420.0), px(480.0))
+}
+
 /// Expanded size used by the settings panel.
 pub fn settings_size() -> Size<Pixels> {
     Size::new(px(420.0), px(480.0))
@@ -60,6 +71,11 @@ pub fn settings_size() -> Size<Pixels> {
 /// wallpaper/swatch cards have room to sit two to a row.
 pub fn theme_picker_size() -> Size<Pixels> {
     Size::new(px(520.0), px(480.0))
+}
+
+/// Expanded size used by the power/session menu. Small — just four rows.
+pub fn power_size() -> Size<Pixels> {
+    Size::new(px(320.0), px(220.0))
 }
 
 /// A notification summary temporarily shown in place of the clock.
@@ -95,10 +111,16 @@ pub enum IslandMode {
     Notifications,
     /// Expanded Wi-Fi screen.
     Wifi,
+    /// Expanded Bluetooth screen.
+    Bluetooth,
+    /// Expanded volume/output mixer.
+    Mixer,
     /// Expanded settings panel.
     Settings,
     /// Expanded theme picker.
     ThemePicker,
+    /// Expanded power/session menu.
+    Power,
 }
 
 /// The visual state of the island as it is drawn.
@@ -245,8 +267,11 @@ impl Settings {
             IslandMode::Tray => tray_size(),
             IslandMode::Notifications => notifications_size(),
             IslandMode::Wifi => wifi_size(),
+            IslandMode::Bluetooth => bluetooth_size(),
+            IslandMode::Mixer => mixer_size(),
             IslandMode::Settings => settings_size(),
             IslandMode::ThemePicker => theme_picker_size(),
+            IslandMode::Power => power_size(),
             IslandMode::Normal => self.normal_size_with_status(),
         }
     }

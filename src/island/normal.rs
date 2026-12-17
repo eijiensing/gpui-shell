@@ -2,14 +2,17 @@ use gpui::{AnyElement, Context, Hsla, div, prelude::*, px};
 
 use crate::appearance::Settings;
 use crate::audio::Volume;
+use crate::brightness::Brightness;
 use crate::glyphs::{self, Severity};
 
 use super::Island;
 
-/// Normal-mode content: the clock, or a transient volume indicator.
+/// Normal-mode content: the clock, or a transient volume/brightness
+/// indicator.
 pub(super) enum NormalIndicator {
     Clock,
     Volume(Volume),
+    Brightness(Brightness),
 }
 
 impl Island {
@@ -35,6 +38,12 @@ impl Island {
             NormalIndicator::Clock => toast.unwrap_or_else(|| self.time.clone()),
             NormalIndicator::Volume(Volume::Muted) => "muted".to_string(),
             NormalIndicator::Volume(Volume::Percent(percent)) => format!("{percent}%"),
+            // `Brightness::Absent` never reaches here: `watch_brightness` only
+            // sets this variant from a `Present` reading.
+            NormalIndicator::Brightness(Brightness::Present { percent }) => {
+                format!("{percent}%")
+            }
+            NormalIndicator::Brightness(Brightness::Absent) => String::new(),
         };
 
         let center = div()

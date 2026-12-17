@@ -6,11 +6,15 @@ use gpui::{AnyElement, Context, DisplayId, Render, Window, div, prelude::*, px};
 use crate::animation::Animation;
 use crate::appearance::{IslandMode, NORMAL_TEXT_SIZE, Settings, TEXT_FONT_FAMILY};
 use crate::audio;
+use crate::brightness::{self, Brightness};
 
+mod bluetooth;
 mod launcher;
+mod mixer;
 mod normal;
 mod notifications;
 mod overview;
+mod power;
 mod search;
 mod settings;
 #[cfg(test)]
@@ -23,9 +27,9 @@ mod wifi;
 use normal::NormalIndicator;
 use widgets::{display_matches_output, overlay_progress};
 
-/// How long the volume stays on screen after the last change before the island
-/// shows the clock again.
-const VOLUME_HOLD: Duration = Duration::from_millis(2000);
+/// How long the volume or brightness indicator stays on screen after the last
+/// change before the island shows the clock again.
+const INDICATOR_HOLD: Duration = Duration::from_millis(2000);
 
 /// Fraction of the travel between the normal and expanded sizes at which the
 /// launcher content is considered hidden (below) or shown (above). Deriving
@@ -55,8 +59,11 @@ pub struct Island {
     notifications: notifications::NotificationPanel,
     overview: overview::Overview,
     wifi: wifi::WifiPanel,
+    bluetooth: bluetooth::BluetoothPanel,
+    mixer: mixer::MixerPanel,
     settings: settings::SettingsPanel,
     theme_picker: theme_picker::ThemePickerPanel,
+    power: power::PowerPanel,
 }
 
 /// Which kind of surface an [`Island`] drives.
@@ -77,10 +84,13 @@ impl Island {
 
         island.start_timer(cx);
         island.watch_volume(cx);
+        island.watch_brightness(cx);
         if role == IslandRole::Overlay {
             island.start_tray_refresh(cx);
             island.start_notification_updates(cx);
             island.start_wifi_refresh(cx);
+            island.start_bluetooth_refresh(cx);
+            island.start_mixer_refresh(cx);
         }
 
         island
@@ -109,8 +119,11 @@ impl Island {
             ),
             overview: overview::Overview::new(cx.focus_handle()),
             wifi: wifi::WifiPanel::new(cx.focus_handle()),
+            bluetooth: bluetooth::BluetoothPanel::new(cx.focus_handle()),
+            mixer: mixer::MixerPanel::new(cx.focus_handle()),
             settings: settings::SettingsPanel::new(cx.focus_handle()),
             theme_picker: theme_picker::ThemePickerPanel::new(cx.focus_handle()),
+            power: power::PowerPanel::new(cx.focus_handle()),
         }
     }
 
@@ -138,8 +151,11 @@ impl Island {
         self.launcher.reset_transient();
         self.tray.reset_transient();
         self.wifi.reset_transient();
+        self.bluetooth.reset_transient();
+        self.mixer.reset_transient();
         self.settings.reset_transient();
         self.theme_picker.reset_transient();
+        self.power.reset_transient();
         cx.defer(crate::server::close_overlay);
     }
 
@@ -156,8 +172,11 @@ impl Island {
             IslandMode::Tray => self.on_tray_key_down(event, cx),
             IslandMode::Notifications => self.on_notifications_key_down(event, cx),
             IslandMode::Wifi => self.on_wifi_key_down(event, cx),
+            IslandMode::Bluetooth => self.on_bluetooth_key_down(event, cx),
+            IslandMode::Mixer => self.on_mixer_key_down(event, cx),
             IslandMode::Settings => self.on_settings_key_down(event, cx),
             IslandMode::ThemePicker => self.on_theme_picker_key_down(event, cx),
+            IslandMode::Power => self.on_power_key_down(event, cx),
             IslandMode::Normal => {}
         }
     }
@@ -182,7 +201,52 @@ impl Island {
                 // makes sure only the newest one hides the volume.
                 let scheduled = island.update(cx, |_island, cx| {
                     cx.spawn(async move |island, cx| {
-                        cx.background_executor().timer(VOLUME_HOLD).await;
+                        cx.background_executor().timer(INDICATOR_HOLD).await;
+                        island
+                            .update(cx, |island, cx| {
+                                if island.generation == generation {
+                                    island.indicator = NormalIndicator::Clock;
+                                    cx.notify();
+                                }
+                            })
+                            .ok();
+                    })
+                    .detach();
+                });
+                if scheduled.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Shows the backlight level after a `brightnessctl` keypress, reverting
+    /// to the clock shortly after the last change. Mirrors [`Self::watch_volume`]
+    /// exactly, sharing the same `generation` counter so a volume change and a
+    /// brightness change correctly preempt each other however they interleave.
+    fn watch_brightness(&self, cx: &mut Context<Self>) {
+        let brightness_rx = brightness::subscribe();
+
+        cx.spawn(async move |island, cx| {
+            while let Ok(state) = brightness_rx.recv().await {
+                // A desktop with no backlight never has anything to show.
+                let Brightness::Present { .. } = state else {
+                    continue;
+                };
+
+                let Ok(generation) = island.update(cx, |island, cx| {
+                    island.indicator = NormalIndicator::Brightness(state);
+                    island.generation = island.generation.wrapping_add(1);
+                    cx.notify();
+                    island.generation
+                }) else {
+                    break;
+                };
+
+                let scheduled = island.update(cx, |_island, cx| {
+                    cx.spawn(async move |island, cx| {
+                        cx.background_executor().timer(INDICATOR_HOLD).await;
                         island
                             .update(cx, |island, cx| {
                                 if island.generation == generation {
@@ -284,8 +348,11 @@ impl Render for Island {
                 IslandMode::Tray => Some(self.tray.focus.clone()),
                 IslandMode::Notifications => Some(self.notifications.focus.clone()),
                 IslandMode::Wifi => Some(self.wifi.focus.clone()),
+                IslandMode::Bluetooth => Some(self.bluetooth.focus.clone()),
+                IslandMode::Mixer => Some(self.mixer.focus.clone()),
                 IslandMode::Settings => Some(self.settings.focus.clone()),
                 IslandMode::ThemePicker => Some(self.theme_picker.focus.clone()),
+                IslandMode::Power => Some(self.power.focus.clone()),
                 IslandMode::Normal => None,
             };
             if let Some(focus) = focus
@@ -343,8 +410,11 @@ impl Render for Island {
                             self.render_notifications(progress, island, cx)
                         }
                         IslandMode::Wifi => self.render_wifi(progress, island, cx),
+                        IslandMode::Bluetooth => self.render_bluetooth(progress, island, cx),
+                        IslandMode::Mixer => self.render_mixer(progress, island, cx),
                         IslandMode::Settings => self.render_settings(progress, island, cx),
                         IslandMode::ThemePicker => self.render_theme_picker(progress, island, cx),
+                        IslandMode::Power => self.render_power(progress, island, cx),
                         IslandMode::Normal => self.render_normal(cx),
                     }
                 } else {

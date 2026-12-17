@@ -138,13 +138,13 @@ fn theme_card(theme: &crate::theme::Theme, selected: bool, colors: Palette) -> A
         // wrong theme's wallpaper on a card.
         Some(path) => img(path.clone())
             .id(SharedString::from(format!("theme-wallpaper-{}", theme.name)))
-            .w(px(CARD_WIDTH))
+            .w_full()
             .h(px(WALLPAPER_HEIGHT))
             .rounded_sm()
             .object_fit(ObjectFit::Cover)
             .into_any_element(),
         None => div()
-            .w(px(CARD_WIDTH))
+            .w_full()
             .h(px(WALLPAPER_HEIGHT))
             .rounded_sm()
             .bg(theme.background)
@@ -166,7 +166,7 @@ fn theme_card(theme: &crate::theme::Theme, selected: bool, colors: Palette) -> A
                 .flex()
                 .flex_row()
                 .gap(px(2.0))
-                .w(px(CARD_WIDTH))
+                .w_full()
                 .rounded_xs()
                 .overflow_hidden()
                 .children(swatches),

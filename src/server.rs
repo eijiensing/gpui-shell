@@ -85,6 +85,10 @@ pub fn run() {
     // glyph need it.
     crate::network::start();
 
+    // Connect to BlueZ before the Bluetooth screen or the `bluetooth-off`
+    // glyph need it.
+    crate::bluetooth::start();
+
     // Walk the desktop-entry locations once, before any window exists, so the
     // launcher never touches the filesystem from the render path.
     let catalog = Catalog::discover();
@@ -176,6 +180,41 @@ pub fn run() {
         cx.spawn(async move |cx| {
             while let Ok(down) = wifi_rx.recv().await {
                 cx.update(|cx| set_glyph(cx, Glyph::WifiDown, down));
+            }
+        })
+        .detach();
+
+        // Raise the `bluetooth-off` glyph while there is no adapter or it is
+        // powered off; clear it once an adapter is powered back on. Machines
+        // with no Bluetooth hardware never see it.
+        let bluetooth_rx = crate::bluetooth::subscribe();
+        cx.spawn(async move |cx| {
+            while let Ok(down) = bluetooth_rx.recv().await {
+                cx.update(|cx| set_glyph(cx, Glyph::BluetoothOff, down));
+            }
+        })
+        .detach();
+
+        // Raise a glyph for whichever peripheral's battery is low, so the
+        // overview shows which device needs attention directly rather than a
+        // single generic "some peripheral is low" icon. A peripheral the
+        // shell has never successfully queried (receiver unplugged, device
+        // asleep) reports no percent and never triggers its glyph.
+        let peripheral_battery_rx = crate::peripheral_battery::subscribe();
+        cx.spawn(async move |cx| {
+            while let Ok(peripherals) = peripheral_battery_rx.recv().await {
+                let is_low = |label: &str| {
+                    peripherals.iter().any(|peripheral| {
+                        peripheral.label == label
+                            && peripheral.percent.is_some_and(|percent| percent <= battery::LOW_PERCENT)
+                    })
+                };
+                let mouse_low = is_low("Mouse");
+                let keyboard_low = is_low("Keyboard");
+                cx.update(|cx| {
+                    set_glyph(cx, Glyph::MouseBatteryLow, mouse_low);
+                    set_glyph(cx, Glyph::KeyboardBatteryLow, keyboard_low);
+                });
             }
         })
         .detach();
@@ -537,12 +576,24 @@ fn apply_command(cx: &mut App, command: Command) -> bool {
             open_overlay(cx, IslandMode::Wifi);
             true
         }
+        Command::Bluetooth => {
+            open_overlay(cx, IslandMode::Bluetooth);
+            true
+        }
+        Command::Mixer => {
+            open_overlay(cx, IslandMode::Mixer);
+            true
+        }
         Command::Settings => {
             open_overlay(cx, IslandMode::Settings);
             true
         }
         Command::Theme => {
             open_overlay(cx, IslandMode::ThemePicker);
+            true
+        }
+        Command::Power => {
+            open_overlay(cx, IslandMode::Power);
             true
         }
         Command::ThemeSet { name } => {
@@ -620,8 +671,11 @@ fn open_overlay(cx: &mut App, mode: IslandMode) {
                 IslandMode::Tray => island.prepare_tray(cx),
                 IslandMode::Notifications => island.prepare_notifications(cx),
                 IslandMode::Wifi => island.prepare_wifi(cx),
+                IslandMode::Bluetooth => island.prepare_bluetooth(cx),
+                IslandMode::Mixer => island.prepare_mixer(cx),
                 IslandMode::Settings => island.prepare_settings(cx),
                 IslandMode::ThemePicker => island.prepare_theme_picker(cx),
+                IslandMode::Power => island.prepare_power(cx),
                 IslandMode::Normal => {}
             })
             .ok();

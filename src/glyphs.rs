@@ -82,19 +82,30 @@ pub enum Glyph {
     /// Do not disturb is enabled.
     #[value(name = "dnd")]
     Dnd,
+    /// The wireless mouse's battery is low.
+    #[value(name = "mouse-battery-low")]
+    MouseBatteryLow,
+    /// The wireless keyboard's battery is low.
+    #[value(name = "keyboard-battery-low")]
+    KeyboardBatteryLow,
 }
 
 impl Glyph {
     /// Every glyph, in declaration order.
-    pub const ALL: [Glyph; 5] = [
+    pub const ALL: [Glyph; 7] = [
         Glyph::BatteryLow,
         Glyph::WifiDown,
         Glyph::BluetoothOff,
         Glyph::Unread,
         Glyph::Dnd,
+        Glyph::MouseBatteryLow,
+        Glyph::KeyboardBatteryLow,
     ];
 
-    /// Nerd Font private-use codepoint for the glyph.
+    /// Nerd Font private-use codepoint for the glyph. The two peripheral
+    /// glyphs use the device's own shape rather than a generic battery icon,
+    /// so which device is low is legible directly from the overview instead
+    /// of needing a trip to Settings.
     pub fn icon(self) -> &'static str {
         match self {
             Glyph::BatteryLow => "\u{f242}",
@@ -102,6 +113,8 @@ impl Glyph {
             Glyph::BluetoothOff => "\u{f294}",
             Glyph::Unread => "\u{f111}",
             Glyph::Dnd => "\u{f1f7}",
+            Glyph::MouseBatteryLow => "\u{f8cc}",
+            Glyph::KeyboardBatteryLow => "\u{f11c}",
         }
     }
 
@@ -112,6 +125,8 @@ impl Glyph {
             Glyph::BluetoothOff => 2,
             Glyph::Unread => 3,
             Glyph::Dnd => 4,
+            Glyph::MouseBatteryLow => 5,
+            Glyph::KeyboardBatteryLow => 6,
         }
     }
 
