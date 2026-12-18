@@ -231,6 +231,62 @@ pub fn builtin_theme_defs() -> Vec<ThemeDef> {
             .to_vec(),
             wallpaper: Some("~/Pictures/Wallpapers/kleinsmile.webp".to_string()),
         },
+        ThemeDef {
+            name: "Nord".to_string(),
+            background: "#2e3440".to_string(),
+            foreground: "#d8dee9".to_string(),
+            accent: "#88c0d0".to_string(),
+            colors: [
+                "#3b4252", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead", "#88c0d0",
+                "#e5e9f0", "#4c566a", "#bf616a", "#a3be8c", "#ebcb8b", "#81a1c1", "#b48ead",
+                "#8fbcbb", "#eceff4",
+            ]
+            .map(str::to_string)
+            .to_vec(),
+            wallpaper: Some("~/Pictures/Wallpapers/fydragons.webp".to_string()),
+        },
+        ThemeDef {
+            name: "Ayu Dark".to_string(),
+            background: "#0f1419".to_string(),
+            foreground: "#e6e1cf".to_string(),
+            accent: "#e6b450".to_string(),
+            colors: [
+                "#01060e", "#ea6c73", "#91b362", "#f9af4f", "#53bdfa", "#fae994", "#90e1c6",
+                "#c7c7c7", "#686868", "#f07178", "#c2d94c", "#ffb454", "#59c2ff", "#ffee99",
+                "#95e6cb", "#ffffff",
+            ]
+            .map(str::to_string)
+            .to_vec(),
+            wallpaper: Some("~/Pictures/Wallpapers/fymyriadself.webp".to_string()),
+        },
+        ThemeDef {
+            name: "Everforest Dark".to_string(),
+            background: "#2d353b".to_string(),
+            foreground: "#d3c6aa".to_string(),
+            accent: "#e69875".to_string(),
+            colors: [
+                "#343f44", "#e67e80", "#a7c080", "#dbbc7f", "#7fbbb3", "#d699b6", "#83c092",
+                "#d3c6aa", "#475258", "#e67e80", "#a7c080", "#dbbc7f", "#7fbbb3", "#d699b6",
+                "#83c092", "#d3c6aa",
+            ]
+            .map(str::to_string)
+            .to_vec(),
+            wallpaper: Some("~/Pictures/Wallpapers/reverseflowrivervsdog.webp".to_string()),
+        },
+        ThemeDef {
+            name: "Solarized Dark".to_string(),
+            background: "#002b36".to_string(),
+            foreground: "#839496".to_string(),
+            accent: "#b58900".to_string(),
+            colors: [
+                "#073642", "#dc322f", "#859900", "#b58900", "#268bd2", "#d33682", "#2aa198",
+                "#eee8d5", "#002b36", "#cb4b16", "#586e75", "#657b83", "#839496", "#6c71c4",
+                "#93a1a1", "#fdf6e3",
+            ]
+            .map(str::to_string)
+            .to_vec(),
+            wallpaper: Some("~/Pictures/Wallpapers/taibaiyunshen.webp".to_string()),
+        },
     ]
 }
 
