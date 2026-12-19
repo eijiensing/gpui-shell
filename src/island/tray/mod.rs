@@ -89,6 +89,12 @@ impl Tray {
         self.menu_generation = self.menu_generation.wrapping_add(1);
     }
 
+    /// Number of registered StatusNotifierItems, shown on the overview hub's
+    /// tray card.
+    pub(super) fn item_count(&self) -> usize {
+        self.items.len()
+    }
+
     fn selected_item(&self) -> Option<&Item> {
         self.item_search
             .selected_index()

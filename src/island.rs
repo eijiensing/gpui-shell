@@ -50,6 +50,11 @@ pub struct Island {
     time: String,
     /// Current date shown on the overview, formatted like `6 Nov 金`.
     date: String,
+    /// Weekday, day, and month shown under the overview clock, formatted
+    /// like `Fri 6 Nov`.
+    date_row: String,
+    /// ISO week number shown under the overview clock, formatted like `wk 45`.
+    week: String,
     /// What normal mode shows right now.
     indicator: NormalIndicator,
     /// Bumped on every volume change so a superseded revert timer is ignored.
@@ -109,6 +114,8 @@ impl Island {
             display_id,
             time: now.format("%H:%M").to_string(),
             date: overview::format_date(&now),
+            date_row: overview::format_date_row(&now),
+            week: overview::format_week(&now),
             indicator: NormalIndicator::Clock,
             generation: 0,
             launcher: launcher::Launcher::new(cx.focus_handle()),
@@ -282,6 +289,8 @@ impl Island {
                     if island.time != time || island.date != date {
                         island.time = time;
                         island.date = date;
+                        island.date_row = overview::format_date_row(&now);
+                        island.week = overview::format_week(&now);
                         cx.notify();
                     }
                 });

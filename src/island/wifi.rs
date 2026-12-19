@@ -63,6 +63,21 @@ impl WifiPanel {
         self.generation = self.generation.wrapping_add(1);
     }
 
+    /// One-line status for the overview hub's Wi-Fi card: the connected
+    /// SSID, or why there isn't one.
+    pub(super) fn overview_subtitle(&self) -> String {
+        if !self.device_present {
+            return "No adapter".to_string();
+        }
+        if !self.wifi_enabled {
+            return "Off".to_string();
+        }
+        match self.networks.iter().find(|network| network.connected) {
+            Some(network) => network.ssid.clone(),
+            None => "Not connected".to_string(),
+        }
+    }
+
     fn selected_network(&self) -> Option<&Network> {
         self.list
             .selected_index()

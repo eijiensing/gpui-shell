@@ -24,12 +24,11 @@ pub fn default_normal_size() -> Size<Pixels> {
 
 /// Expanded size used by the overview hub.
 ///
-/// Widened (not heightened — the hub's vertical footprint is part of the
-/// island's core shape) to fit every command button in one row: the status
-/// block (~160px) plus one 40px circle per button (9, each with an 8px gap)
-/// plus padding and the row's own gap, with a little slack.
+/// Wide enough for the status column (~170px) plus a 3x3 grid of command
+/// cards at a comfortable width, and tall enough for the grid's three rows
+/// plus the footer below them.
 pub fn overview_size() -> Size<Pixels> {
-    Size::new(px(640.0), px(150.0))
+    Size::new(px(960.0), px(230.0))
 }
 
 /// Expanded size used by the application launcher.

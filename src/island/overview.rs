@@ -2,20 +2,25 @@ use chrono::{DateTime, Datelike, Local};
 use gpui::{AnyElement, Context, FocusHandle, FontWeight, KeyDownEvent, div, prelude::*, px};
 
 use crate::appearance::{Appearance, IslandMode};
+use crate::config::ShellConfig;
 use crate::severity;
 
 use super::Island;
-use super::widgets::{Palette, panel_footer};
+use super::widgets::Palette;
 
 /// Family used only for the large weekday kanji centerpiece; distinct from
 /// [`severity::FONT_FAMILY`] because it needs real CJK coverage and a genuine
 /// black weight, which the Nerd Font mono's CJK fallback does not have.
 const KANJI_FONT_FAMILY: &str = "Zen Kaku Gothic New";
 
+/// Columns in the command grid; also the stride `up`/`down` move the grid
+/// selection by.
+const GRID_COLUMNS: usize = 3;
+
 /// A panel reachable from the overview hub.
 ///
-/// The declaration order is also the left-to-right order of the command
-/// buttons in the top-right corner.
+/// The declaration order is also the row-major order of the cards in the
+/// command grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum OverviewCommand {
     Launcher,
@@ -42,7 +47,22 @@ impl OverviewCommand {
         OverviewCommand::Power,
     ];
 
-    /// Nerd Font codepoint drawn inside the circular command button.
+    /// Title shown in bold on the command's card.
+    fn title(self) -> &'static str {
+        match self {
+            OverviewCommand::Launcher => "Launcher",
+            OverviewCommand::Tray => "Tray",
+            OverviewCommand::Notifications => "Notifications",
+            OverviewCommand::Wifi => "Wi-Fi",
+            OverviewCommand::Bluetooth => "Bluetooth",
+            OverviewCommand::Mixer => "Volume",
+            OverviewCommand::Settings => "Settings",
+            OverviewCommand::Theme => "Theme",
+            OverviewCommand::Power => "Power",
+        }
+    }
+
+    /// Nerd Font codepoint drawn beside the card's title.
     fn icon(self) -> &'static str {
         match self {
             OverviewCommand::Launcher => "\u{f009}",
@@ -57,8 +77,7 @@ impl OverviewCommand {
         }
     }
 
-    /// Shortcut letter shown on the square key below the circle and handled as
-    /// the hotkey.
+    /// Shortcut letter shown on the card's keycap and handled as the hotkey.
     fn initial(self) -> char {
         match self {
             OverviewCommand::Launcher => 'l',
@@ -99,11 +118,14 @@ impl OverviewCommand {
 pub(super) struct Overview {
     /// Focus target for key handling; the hub has no text field.
     pub(super) focus: FocusHandle,
+    /// Highlighted card in the command grid, moved with the arrow keys and
+    /// opened with Enter.
+    selected: usize,
 }
 
 impl Overview {
     pub(super) fn new(focus: FocusHandle) -> Self {
-        Self { focus }
+        Self { focus, selected: 0 }
     }
 }
 
@@ -122,9 +144,21 @@ pub(super) fn format_date(now: &DateTime<Local>) -> String {
     )
 }
 
+/// Formats the weekday/day/month row shown under the overview clock, e.g.
+/// `Fri 6 Nov`.
+pub(super) fn format_date_row(now: &DateTime<Local>) -> String {
+    format!("{} {} {}", now.format("%a"), now.day(), now.format("%b"))
+}
+
+/// Formats the ISO week badge shown under the overview clock, e.g. `wk 45`.
+pub(super) fn format_week(now: &DateTime<Local>) -> String {
+    format!("wk {}", now.iso_week().week())
+}
+
 impl Island {
     /// Redraws the overview when the transient overlay surface is requested.
     pub fn prepare_overview(&mut self, cx: &mut Context<Self>) {
+        self.overview.selected = 0;
         cx.notify();
     }
 
@@ -137,6 +171,11 @@ impl Island {
             "escape" => return self.request_close(cx),
             // Leave Tab to GPUI's focus navigation.
             "tab" => return,
+            "left" => return self.move_overview_selection(-1, cx),
+            "right" => return self.move_overview_selection(1, cx),
+            "up" => return self.move_overview_selection(-(GRID_COLUMNS as isize), cx),
+            "down" => return self.move_overview_selection(GRID_COLUMNS as isize, cx),
+            "enter" => return self.activate_overview_selection(cx),
             _ => {}
         }
 
@@ -151,6 +190,22 @@ impl Island {
         }
     }
 
+    /// Moves the highlighted card by `delta`, clamped to the grid.
+    fn move_overview_selection(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let len = OverviewCommand::ALL.len() as isize;
+        let next = (self.overview.selected as isize + delta).clamp(0, len - 1);
+        self.overview.selected = next as usize;
+        cx.notify();
+    }
+
+    /// Opens the highlighted card, the Enter counterpart to a letter
+    /// shortcut.
+    fn activate_overview_selection(&mut self, cx: &mut Context<Self>) {
+        if let Some(command) = OverviewCommand::ALL.get(self.overview.selected).copied() {
+            self.open_overview_command(command, cx);
+        }
+    }
+
     /// Opens a command from the hub, reusing the overlay surface for that panel.
     /// Deferred because switching modes re-prepares the overlay content and
     /// must not run while this window is borrowed.
@@ -158,8 +213,31 @@ impl Island {
         cx.defer(move |cx| crate::server::open_panel(cx, command.mode()));
     }
 
-    /// The overview hub: a status block on the left and the command buttons on
-    /// the right.
+    /// One line of live status shown under a card's title.
+    fn overview_subtitle(&self, command: OverviewCommand, cx: &Context<Self>) -> String {
+        match command {
+            OverviewCommand::Launcher => "Search apps".to_string(),
+            OverviewCommand::Tray => match self.tray.item_count() {
+                0 => "No items".to_string(),
+                1 => "1 item".to_string(),
+                n => format!("{n} items"),
+            },
+            OverviewCommand::Notifications => match self.notifications.count() {
+                0 => "No notifications".to_string(),
+                1 => "1 unread".to_string(),
+                n => format!("{n} unread"),
+            },
+            OverviewCommand::Wifi => self.wifi.overview_subtitle(),
+            OverviewCommand::Bluetooth => self.bluetooth.overview_subtitle(),
+            OverviewCommand::Mixer => self.mixer.overview_subtitle(),
+            OverviewCommand::Settings => "Theme, clock, peripherals".to_string(),
+            OverviewCommand::Theme => cx.global::<ShellConfig>().theme.clone(),
+            OverviewCommand::Power => "Lock, suspend, shut down".to_string(),
+        }
+    }
+
+    /// The overview hub: a status column on the left, a 3x3 command grid on
+    /// the right, and a key-hint footer spanning both.
     pub(super) fn render_overview(
         &self,
         progress: f32,
@@ -167,9 +245,7 @@ impl Island {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = Palette::new(progress, island);
-
-        let hint = "Press L / T / N / W / B / V / S / P / X · esc close";
-        let (date, weekday) = self.date.rsplit_once(' ').unwrap_or((&self.date, ""));
+        let (_, weekday) = self.date.rsplit_once(' ').unwrap_or((&self.date, ""));
 
         div()
             .flex()
@@ -184,95 +260,106 @@ impl Island {
                     .flex()
                     .flex_row()
                     .items_start()
-                    .justify_between()
                     .gap_4()
                     .w_full()
                     .flex_1()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .child(weekday_centerpiece(weekday, colors))
-                            .child(overview_status(&self.time, date, colors)),
-                    )
-                    .child(overview_commands(colors)),
+                    .min_h_0()
+                    .child(self.overview_status_column(weekday, colors))
+                    .child(self.overview_grid(colors, cx)),
             )
-            .child(panel_footer(None, hint, colors))
+            .child(overview_footer(colors))
+            .into_any_element()
+    }
+
+    /// The left side of the overview: the weekday/clock centerpiece, the
+    /// date/week row, and a notification-count summary.
+    fn overview_status_column(&self, weekday: &str, colors: Palette) -> AnyElement {
+        let count = self.notifications.count();
+        let dot_color = if count > 0 { colors.text } else { colors.muted };
+        let summary = match count {
+            0 => "No notifications".to_string(),
+            1 => "1 notification".to_string(),
+            n => format!("{n} notifications"),
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .w(px(STATUS_COLUMN_WIDTH))
+            .flex_shrink_0()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(weekday_centerpiece(weekday, colors))
+                    .child(clock_text(&self.time, colors)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .w_full()
+                    .text_xs()
+                    .text_color(colors.muted)
+                    .whitespace_nowrap()
+                    .child(self.date_row.clone())
+                    .child(self.week.clone()),
+            )
+            .child(div().w_full().h(px(1.0)).bg(colors.border))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_shrink_0().w(px(6.0)).h(px(6.0)).rounded_full().bg(dot_color))
+                    .child(div().text_xs().text_color(colors.muted).child(summary)),
+            )
+            .into_any_element()
+    }
+
+    /// The 3x3 grid of command cards.
+    fn overview_grid(&self, colors: Palette, cx: &Context<Self>) -> AnyElement {
+        let selected = self.overview.selected;
+
+        let rows = (0..GRID_COLUMNS).map(|row| {
+            let cards = (0..GRID_COLUMNS).map(|col| {
+                let index = row * GRID_COLUMNS + col;
+                let command = OverviewCommand::ALL[index];
+                let subtitle = self.overview_subtitle(command, cx);
+                overview_card(command, &subtitle, index == selected, colors)
+            });
+
+            div()
+                .flex()
+                .flex_row()
+                .gap_2()
+                .w_full()
+                .flex_1()
+                .min_w_0()
+                .children(cards)
+                .into_any_element()
+        });
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .children(rows)
             .into_any_element()
     }
 }
 
-/// The three circular command buttons with their square keycaps below.
-///
-/// Both rows use the same button size and gap, so each key sits directly
-/// under its command. The keycaps show the shortcut that opens each panel.
-fn overview_commands(colors: Palette) -> AnyElement {
-    let circles = OverviewCommand::ALL.into_iter().map(|command| {
-        div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .w(px(40.0))
-            .h(px(40.0))
-            .flex_shrink_0()
-            .rounded(px(8.0))
-            .bg(colors.text.opacity(0.2))
-            .font_family(severity::FONT_FAMILY)
-            .text_size(px(24.0))
-            .line_height(px(16.0))
-            .text_color(colors.text)
-            .child(command.icon())
-            .into_any_element()
-    });
-
-    let keys = OverviewCommand::ALL.into_iter().map(|command| {
-        div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .w(px(24.0))
-            .h(px(24.0))
-            .mx(px(8.0))
-            .my(px(6.0))
-            .flex_shrink_0()
-            .rounded_sm()
-            .bg(colors.text.opacity(0.12))
-            .text_size(px(12.0))
-            .line_height(px(8.0))
-            .text_color(colors.text)
-            .child(command.initial().to_ascii_uppercase().to_string())
-            .into_any_element()
-    });
-
-    div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap_2()
-        .flex_shrink_0()
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .children(circles),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .children(keys),
-        )
-        .into_any_element()
-}
-
-/// Width shared by the clock and the date below it.
-const STATUS_WIDTH: f32 = 100.0;
+/// Width shared by the weekday/clock row and the date/week row below it.
+const STATUS_COLUMN_WIDTH: f32 = 170.0;
 
 /// The large single-kanji weekday glyph that anchors the overview's left
 /// side, drawn in a genuine CJK font so bold weight actually renders bold.
@@ -282,56 +369,113 @@ fn weekday_centerpiece(weekday: &str, colors: Palette) -> AnyElement {
         .items_center()
         .justify_center()
         .flex_shrink_0()
-        .w(px(52.0))
-        .h(px(84.0))
+        .w(px(44.0))
+        .h(px(72.0))
         .font_family(KANJI_FONT_FAMILY)
         .font_weight(FontWeight::BLACK)
-        .text_size(px(52.0))
-        .line_height(px(52.0))
+        .text_size(px(42.0))
+        .line_height(px(42.0))
         .text_color(colors.text)
         .child(weekday.to_string())
         .into_any_element()
 }
 
-/// The left side of the overview: the clock and the date below it.
-fn overview_status(time: &str, date: &str, colors: Palette) -> AnyElement {
+/// The large clock readout beside the weekday centerpiece.
+fn clock_text(time: &str, colors: Palette) -> AnyElement {
     div()
+        .text_size(px(38.0))
+        .line_height(px(40.0))
+        .font_weight(FontWeight::BOLD)
+        .text_color(colors.text)
+        .whitespace_nowrap()
+        .child(time.to_string())
+        .into_any_element()
+}
+
+/// One card in the command grid: an icon, a bold title with a live-status
+/// subtitle, and a keycap showing the shortcut that opens it.
+fn overview_card(command: OverviewCommand, subtitle: &str, selected: bool, colors: Palette) -> AnyElement {
+    let icon = div()
+        .flex_shrink_0()
+        .w(px(24.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .font_family(severity::FONT_FAMILY)
+        .text_size(px(18.0))
+        .text_color(colors.text)
+        .child(command.icon());
+
+    let text = div()
         .flex()
         .flex_col()
-        .items_start()
-        .w(px(STATUS_WIDTH))
+        .flex_1()
         .min_w_0()
-        .flex_shrink_0()
         .child(
             div()
-                .w_full()
-                .text_center()
-                .text_size(px(34.0))
-                .line_height(px(36.0))
+                .text_sm()
                 .font_weight(FontWeight::BOLD)
                 .text_color(colors.text)
                 .whitespace_nowrap()
-                .child(time.to_string()),
+                .text_ellipsis()
+                .child(command.title()),
         )
         .child(
-            // Spread the three date parts across the clock's width so the two
-            // lines share the same left and right edges.
             div()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .w_full()
-                .text_size(px(12.0))
-                .line_height(px(20.0))
+                .text_xs()
                 .text_color(colors.muted)
                 .whitespace_nowrap()
-                .children(date.split(' ').map(|part| {
-                    div()
-                        .flex_shrink_0()
-                        .child(part.to_string())
-                        .into_any_element()
-                })),
-        )
+                .text_ellipsis()
+                .child(subtitle.to_string()),
+        );
+
+    let key = div()
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .w(px(22.0))
+        .h(px(22.0))
+        .rounded_sm()
+        .bg(colors.text.opacity(0.12))
+        .text_xs()
+        .text_color(colors.text)
+        .child(command.initial().to_ascii_uppercase().to_string());
+
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .flex_1()
+        .min_w_0()
+        .px(px(10.0))
+        .rounded_md()
+        .border_1()
+        .bg(if selected { colors.selection } else { colors.text.opacity(0.06) })
+        .border_color(if selected { colors.text } else { colors.text.opacity(0.0) })
+        .child(icon)
+        .child(text)
+        .child(key)
+        .into_any_element()
+}
+
+/// Footer spanning the overview: the letter-shortcut hint on the left, the
+/// grid-navigation hint on the right.
+fn overview_footer(colors: Palette) -> AnyElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .w_full()
+        .flex_shrink_0()
+        .text_xs()
+        .text_color(colors.muted)
+        .child(div().whitespace_nowrap().child("Press a key to open · esc close"))
+        .child(div().whitespace_nowrap().child(
+            "\u{2190} \u{2192} \u{2191} \u{2193} move · enter open",
+        ))
         .into_any_element()
 }

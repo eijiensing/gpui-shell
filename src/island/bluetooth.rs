@@ -48,6 +48,22 @@ impl BluetoothPanel {
         self.generation = self.generation.wrapping_add(1);
     }
 
+    /// One-line status for the overview hub's Bluetooth card: how many
+    /// devices are connected, or why there aren't any.
+    pub(super) fn overview_subtitle(&self) -> String {
+        if !self.adapter_present {
+            return "No adapter".to_string();
+        }
+        if !self.powered {
+            return "Off".to_string();
+        }
+        match self.devices.iter().filter(|device| device.connected).count() {
+            0 => "Not connected".to_string(),
+            1 => "1 connected".to_string(),
+            n => format!("{n} connected"),
+        }
+    }
+
     fn selected_device(&self) -> Option<&Device> {
         self.list
             .selected_index()

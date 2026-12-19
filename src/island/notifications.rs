@@ -32,6 +32,12 @@ impl NotificationPanel {
         }
     }
 
+    /// Number of stored notifications, shown on the overview hub's
+    /// notifications card.
+    pub(super) fn count(&self) -> usize {
+        self.list.len()
+    }
+
     fn selected_notification(&self) -> Option<&Notification> {
         self.search
             .selected_index()

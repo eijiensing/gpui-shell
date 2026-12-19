@@ -57,6 +57,21 @@ impl MixerPanel {
         self.generation = self.generation.wrapping_add(1);
     }
 
+    /// One-line status for the overview hub's Volume card: the default
+    /// output's level and name.
+    pub(super) fn overview_subtitle(&self) -> String {
+        match self.sinks.iter().find(|node| node.is_default) {
+            Some(node) => {
+                let value = match node.volume {
+                    Volume::Muted => "Muted".to_string(),
+                    Volume::Percent(percent) => format!("{percent}%"),
+                };
+                format!("{value} · {}", node.description)
+            }
+            None => "No output".to_string(),
+        }
+    }
+
     fn current_list(&self) -> &[AudioNode] {
         match self.tab {
             MixerTab::Sinks => &self.sinks,
