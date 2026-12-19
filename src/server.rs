@@ -12,10 +12,8 @@ use gpui_platform::application;
 
 use crate::animation::Animation;
 use crate::appearance::{IslandMode, NORMAL_TEXT_SIZE, Settings, TEXT_FONT_FAMILY, Toast};
-use crate::battery;
-use crate::cli::{Cli, Command, GlyphAction};
+use crate::cli::{Cli, Command};
 use crate::config::{self, ShellConfig};
-use crate::glyphs::Glyph;
 use crate::ipc;
 use crate::island::{Island, IslandRole};
 use crate::launcher::Catalog;
@@ -49,8 +47,6 @@ struct Toasts {
     seen: HashMap<u32, DateTime<Local>>,
     /// Bumped whenever a toast starts, so a superseded hold timer does nothing.
     generation: u64,
-    /// Notifications have arrived that the user has not opened yet.
-    unread: bool,
 }
 
 impl Global for Toasts {}
@@ -81,12 +77,10 @@ pub fn run() {
     // reports that instead of silently dropping notifications.
     crate::notifications::start();
 
-    // Connect to NetworkManager before the Wi-Fi screen or the `wifi-down`
-    // glyph need it.
+    // Connect to NetworkManager before the Wi-Fi screen needs it.
     crate::network::start();
 
-    // Connect to BlueZ before the Bluetooth screen or the `bluetooth-off`
-    // glyph need it.
+    // Connect to BlueZ before the Bluetooth screen needs it.
     crate::bluetooth::start();
 
     // Walk the desktop-entry locations once, before any window exists, so the
@@ -135,8 +129,7 @@ pub fn run() {
             theme::targets::apply_all(theme);
         }
 
-        // Show arriving notifications as compact toasts and keep the unread
-        // glyph in step with the notification store.
+        // Show arriving notifications as compact toasts.
         start_notification_toasts(cx);
 
         // Slide the focused output's bar out of the way while a niri window
@@ -156,64 +149,6 @@ pub fn run() {
                     if apply_command(cx, command) {
                         start_animation(cx);
                     }
-                });
-            }
-        })
-        .detach();
-
-        // Raise the low-battery glyph whenever the battery drops to the
-        // threshold, and clear it again once the battery starts charging or
-        // recovers. Desktops report `Battery::Absent`, which simply leaves the
-        // glyph clear.
-        let battery_rx = battery::subscribe();
-        cx.spawn(async move |cx| {
-            while let Ok(state) = battery_rx.recv().await {
-                cx.update(|cx| set_glyph(cx, Glyph::BatteryLow, state.is_low()));
-            }
-        })
-        .detach();
-
-        // Raise the `wifi-down` glyph while a Wi-Fi device exists but is off
-        // or joined to nothing; clear it once it reconnects or is turned
-        // back on. Machines with no Wi-Fi hardware never see it.
-        let wifi_rx = crate::network::subscribe();
-        cx.spawn(async move |cx| {
-            while let Ok(down) = wifi_rx.recv().await {
-                cx.update(|cx| set_glyph(cx, Glyph::WifiDown, down));
-            }
-        })
-        .detach();
-
-        // Raise the `bluetooth-off` glyph while there is no adapter or it is
-        // powered off; clear it once an adapter is powered back on. Machines
-        // with no Bluetooth hardware never see it.
-        let bluetooth_rx = crate::bluetooth::subscribe();
-        cx.spawn(async move |cx| {
-            while let Ok(down) = bluetooth_rx.recv().await {
-                cx.update(|cx| set_glyph(cx, Glyph::BluetoothOff, down));
-            }
-        })
-        .detach();
-
-        // Raise a glyph for whichever peripheral's battery is low, so the
-        // overview shows which device needs attention directly rather than a
-        // single generic "some peripheral is low" icon. A peripheral the
-        // shell has never successfully queried (receiver unplugged, device
-        // asleep) reports no percent and never triggers its glyph.
-        let peripheral_battery_rx = crate::peripheral_battery::subscribe();
-        cx.spawn(async move |cx| {
-            while let Ok(peripherals) = peripheral_battery_rx.recv().await {
-                let is_low = |label: &str| {
-                    peripherals.iter().any(|peripheral| {
-                        peripheral.label == label
-                            && peripheral.percent.is_some_and(|percent| percent <= battery::LOW_PERCENT)
-                    })
-                };
-                let mouse_low = is_low("Mouse");
-                let keyboard_low = is_low("Keyboard");
-                cx.update(|cx| {
-                    set_glyph(cx, Glyph::MouseBatteryLow, mouse_low);
-                    set_glyph(cx, Glyph::KeyboardBatteryLow, keyboard_low);
                 });
             }
         })
@@ -243,32 +178,6 @@ pub fn run() {
         })
         .detach();
     });
-}
-
-/// Shows or hides a detailed glyph. Glyphs only appear on the overview, so
-/// this redraws the islands and leaves the compact size alone.
-fn set_glyph(cx: &mut App, glyph: Glyph, active: bool) {
-    {
-        let settings = cx.global_mut::<Settings>();
-        if settings.glyphs.is_active(glyph) == active {
-            return;
-        }
-
-        if active {
-            settings.glyphs.set(glyph);
-        } else {
-            settings.glyphs.clear(glyph);
-        }
-    }
-
-    redraw_islands(cx);
-}
-
-/// Requests a redraw of every island without starting a size animation.
-fn redraw_islands(cx: &mut App) {
-    for handle in island_windows(cx) {
-        let _ = handle.update(cx, |_island, _window, cx| cx.notify());
-    }
 }
 
 /// Hides or reveals the bar on the output whose focused window is
@@ -313,14 +222,13 @@ fn start_notification_toasts(cx: &mut App) {
     .detach();
 }
 
-/// Brings the toast queue and the unread glyph up to date after a change in
-/// the notification store.
+/// Brings the toast queue up to date after a change in the notification
+/// store.
 fn handle_notification_update(cx: &mut App, update: Update) {
     let snapshot = notifications::snapshot();
     let ids: HashSet<u32> = snapshot.notifications.iter().map(|n| n.id).collect();
-    let viewing = cx.global::<Settings>().mode == IslandMode::Notifications;
 
-    let unread = {
+    {
         let toasts = cx.global_mut::<Toasts>();
 
         // A notification dismissed or expired before its turn should not be
@@ -338,48 +246,31 @@ fn handle_notification_update(cx: &mut App, update: Update) {
             toasts.current = None;
         }
 
-        match update {
-            Update::Arrived => {
-                // The snapshot is newest-first; queue oldest-first so a burst
-                // is shown in arrival order. A replacement keeps its place and
-                // refreshes the text instead of being queued twice.
-                for notification in snapshot.notifications.iter().rev() {
-                    if let Some(current) = toasts
-                        .current
-                        .as_mut()
-                        .filter(|current| current.id == notification.id)
-                    {
-                        *current = notification.clone();
-                    } else if let Some(queued) = toasts
-                        .queue
-                        .iter_mut()
-                        .find(|queued| queued.id == notification.id)
-                    {
-                        *queued = notification.clone();
-                    } else if toasts.seen.get(&notification.id) != Some(&notification.received) {
-                        toasts.queue.push_back(notification.clone());
-                    }
-
-                    toasts.seen.insert(notification.id, notification.received);
+        if let Update::Arrived = update {
+            // The snapshot is newest-first; queue oldest-first so a burst
+            // is shown in arrival order. A replacement keeps its place and
+            // refreshes the text instead of being queued twice.
+            for notification in snapshot.notifications.iter().rev() {
+                if let Some(current) = toasts
+                    .current
+                    .as_mut()
+                    .filter(|current| current.id == notification.id)
+                {
+                    *current = notification.clone();
+                } else if let Some(queued) = toasts
+                    .queue
+                    .iter_mut()
+                    .find(|queued| queued.id == notification.id)
+                {
+                    *queued = notification.clone();
+                } else if toasts.seen.get(&notification.id) != Some(&notification.received) {
+                    toasts.queue.push_back(notification.clone());
                 }
 
-                // Nothing is unread while the user is already looking at the
-                // notification center.
-                if !viewing {
-                    toasts.unread = true;
-                }
-            }
-            Update::Closed => {
-                if snapshot.notifications.is_empty() {
-                    toasts.unread = false;
-                }
+                toasts.seen.insert(notification.id, notification.received);
             }
         }
-
-        toasts.unread
-    };
-
-    set_glyph(cx, Glyph::Unread, unread);
+    }
 
     let (showing, queued) = {
         let toasts = cx.global::<Toasts>();
@@ -459,12 +350,6 @@ fn schedule_toast_advance(cx: &mut App, generation: u64) {
     .detach();
 }
 
-/// Marks stored notifications as seen when the notification center opens.
-fn mark_notifications_read(cx: &mut App) {
-    cx.global_mut::<Toasts>().unread = false;
-    set_glyph(cx, Glyph::Unread, false);
-}
-
 /// The single line shown in a toast: the summary, falling back to the body's
 /// first words and then the application name.
 fn toast_summary(notification: &Notification) -> String {
@@ -503,7 +388,7 @@ fn toast_width(cx: &App, summary: &str) -> f32 {
 /// Updates the target state in response to a command.
 ///
 /// Returns whether the appearance or mode changed and therefore needs an
-/// animation. Glyph changes only affect the overview content.
+/// animation.
 fn apply_command(cx: &mut App, command: Command) -> bool {
     match command {
         Command::Resize { width, height } => {
@@ -541,20 +426,6 @@ fn apply_command(cx: &mut App, command: Command) -> bool {
             }
             grow_surface(cx);
             true
-        }
-        Command::Glyph { action } => {
-            {
-                let settings = cx.global_mut::<Settings>();
-                match action {
-                    GlyphAction::Set { glyph } => settings.glyphs.set(glyph),
-                    GlyphAction::Clear { glyph } => match glyph {
-                        Some(glyph) => settings.glyphs.clear(glyph),
-                        None => settings.glyphs.clear_all(),
-                    },
-                }
-            }
-            redraw_islands(cx);
-            false
         }
         Command::Overview => {
             open_overlay(cx, IslandMode::Overview);
@@ -642,10 +513,6 @@ pub(crate) fn apply_theme(cx: &mut App, name: &str) {
 fn open_overlay(cx: &mut App, mode: IslandMode) {
     if cx.global::<Settings>().mode == mode {
         return;
-    }
-
-    if mode == IslandMode::Notifications {
-        mark_notifications_read(cx);
     }
 
     {

@@ -1,14 +1,14 @@
 use chrono::{DateTime, Datelike, Local};
 use gpui::{AnyElement, Context, FocusHandle, FontWeight, KeyDownEvent, div, prelude::*, px};
 
-use crate::appearance::{Appearance, IslandMode, Settings};
-use crate::glyphs::{self, Glyph};
+use crate::appearance::{Appearance, IslandMode};
+use crate::severity;
 
 use super::Island;
 use super::widgets::{Palette, panel_footer};
 
 /// Family used only for the large weekday kanji centerpiece; distinct from
-/// [`glyphs::FONT_FAMILY`] because it needs real CJK coverage and a genuine
+/// [`severity::FONT_FAMILY`] because it needs real CJK coverage and a genuine
 /// black weight, which the Nerd Font mono's CJK fallback does not have.
 const KANJI_FONT_FAMILY: &str = "Zen Kaku Gothic New";
 
@@ -167,7 +167,6 @@ impl Island {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let colors = Palette::new(progress, island);
-        let active: Vec<Glyph> = cx.global::<Settings>().glyphs.active().collect();
 
         let hint = "Press L / T / N / W / B / V / S / P / X · esc close";
         let (date, weekday) = self.date.rsplit_once(' ').unwrap_or((&self.date, ""));
@@ -196,7 +195,7 @@ impl Island {
                             .items_center()
                             .gap_2()
                             .child(weekday_centerpiece(weekday, colors))
-                            .child(overview_status(&self.time, date, active, colors)),
+                            .child(overview_status(&self.time, date, colors)),
                     )
                     .child(overview_commands(colors)),
             )
@@ -220,7 +219,7 @@ fn overview_commands(colors: Palette) -> AnyElement {
             .flex_shrink_0()
             .rounded(px(8.0))
             .bg(colors.text.opacity(0.2))
-            .font_family(glyphs::FONT_FAMILY)
+            .font_family(severity::FONT_FAMILY)
             .text_size(px(24.0))
             .line_height(px(16.0))
             .text_color(colors.text)
@@ -294,32 +293,8 @@ fn weekday_centerpiece(weekday: &str, colors: Palette) -> AnyElement {
         .into_any_element()
 }
 
-/// The left side of the overview: the clock, the date below it, and the row of
-/// active condition glyphs (or a calm note when none are active).
-fn overview_status(time: &str, date: &str, active: Vec<Glyph>, colors: Palette) -> AnyElement {
-    let glyphs: Vec<AnyElement> = if active.is_empty() {
-        vec![
-            div()
-                .text_xs()
-                .text_color(colors.muted)
-                .child("All clear")
-                .into_any_element(),
-        ]
-    } else {
-        active
-            .into_iter()
-            .map(|glyph| {
-                div()
-                    .font_family(glyphs::FONT_FAMILY)
-                    .text_size(px(16.0))
-                    .line_height(px(16.0))
-                    .text_color(colors.muted)
-                    .child(glyph.icon())
-                    .into_any_element()
-            })
-            .collect()
-    };
-
+/// The left side of the overview: the clock and the date below it.
+fn overview_status(time: &str, date: &str, colors: Palette) -> AnyElement {
     div()
         .flex()
         .flex_col()
@@ -357,17 +332,6 @@ fn overview_status(time: &str, date: &str, active: Vec<Glyph>, colors: Palette) 
                         .child(part.to_string())
                         .into_any_element()
                 })),
-        )
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .gap_x(px(8.0))
-                .gap_y(px(2.0))
-                .mt(px(8.0))
-                .children(glyphs),
         )
         .into_any_element()
 }

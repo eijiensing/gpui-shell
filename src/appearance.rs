@@ -1,6 +1,6 @@
 use gpui::{Global, Hsla, Pixels, Size, px};
 
-use crate::glyphs::{FONT_FAMILY, GlyphSet, Severity};
+use crate::severity::{FONT_FAMILY, Severity};
 
 /// Number of scalar channels the animator drives: the two size components and
 /// the hue/saturation/lightness/alpha of each color.
@@ -198,8 +198,6 @@ pub struct Settings {
     /// Compact size used by normal mode, excluding the status dot; the
     /// `resize` command updates this.
     pub normal_size: Size<Pixels>,
-    /// Detailed conditions listed on the overview screen.
-    pub glyphs: GlyphSet,
     /// Coarse health dot drawn to the right of the clock.
     pub severity: Severity,
     /// Notification summary currently replacing the clock, if any.
@@ -235,7 +233,6 @@ impl Settings {
             mode: IslandMode::Normal,
             overlay_mode: IslandMode::Normal,
             normal_size: appearance.size,
-            glyphs: GlyphSet::default(),
             severity: Severity::None,
             toast: None,
             overlay_size: appearance.size,
@@ -280,7 +277,6 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::glyphs::Glyph;
 
     #[test]
     fn severity_none_keeps_the_compact_size() {
@@ -325,14 +321,5 @@ mod tests {
 
         settings.toast = None;
         assert_eq!(settings.target_size(), without_toast);
-    }
-
-    #[test]
-    fn detailed_glyphs_do_not_widen_the_bar() {
-        let mut settings = Settings::new();
-        settings.glyphs.set(Glyph::BatteryLow);
-        settings.glyphs.set(Glyph::Unread);
-
-        assert_eq!(settings.target_size(), settings.normal_size);
     }
 }

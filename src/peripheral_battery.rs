@@ -8,8 +8,8 @@
 //! access to `/dev/hidraw*`, granted by the flake's udev rule
 //! (`modules/nixos/udev`) that puts those devices in the `input` group.
 //!
-//! Unlike `battery.rs`, wireless battery level barely changes and querying it
-//! wakes the receiver, so this polls far less often, and a query (up to half
+//! Wireless battery level barely changes and querying it wakes the receiver,
+//! so this polls far less often than other watchers, and a query (up to half
 //! a second per device while it waits for a reply) only ever runs on the
 //! background watcher thread, never from the UI thread.
 
@@ -17,7 +17,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -87,44 +87,20 @@ pub struct Peripheral {
     pub percent: Option<u8>,
 }
 
-/// Subscribers that want the latest readings, fanned out from the watcher
-/// thread.
-type Subscribers = Arc<Mutex<Vec<async_channel::Sender<Vec<Peripheral>>>>>;
+/// Whether the watcher thread has been started yet.
+static STARTED: OnceLock<()> = OnceLock::new();
 
-/// The lazily-started watcher is shared by every subscriber.
-static SUBSCRIBERS: OnceLock<Subscribers> = OnceLock::new();
-
-/// The readings most recently sent to subscribers.
+/// The readings most recently read by the watcher.
 static LAST_STATE: OnceLock<Mutex<Option<Vec<Peripheral>>>> = OnceLock::new();
 
-/// Starts the watcher thread on first use and returns the shared subscriber
-/// list.
-fn ensure_watcher() -> &'static Subscribers {
-    SUBSCRIBERS.get_or_init(|| {
-        let subscribers: Subscribers = Arc::new(Mutex::new(Vec::new()));
-        let watcher_subscribers = subscribers.clone();
+/// Starts the watcher thread on first use. Idempotent.
+fn ensure_watcher() {
+    STARTED.get_or_init(|| {
         thread::Builder::new()
             .name("peripheral-battery".to_string())
-            .spawn(move || watch(&watcher_subscribers))
+            .spawn(watch)
             .ok();
-        subscribers
-    })
-}
-
-/// Subscribes to peripheral battery changes.
-///
-/// A new subscriber immediately receives the last known readings, so it does
-/// not have to wait for the next poll (up to [`POLL_INTERVAL`] later).
-pub fn subscribe() -> async_channel::Receiver<Vec<Peripheral>> {
-    let (sender, receiver) = async_channel::unbounded();
-
-    crate::sync::lock(ensure_watcher()).push(sender.clone());
-
-    if let Some(state) = crate::sync::lock(LAST_STATE.get_or_init(|| Mutex::new(None))).clone() {
-        let _ = sender.try_send(state);
-    }
-
-    receiver
+    });
 }
 
 /// The last known readings, or an empty list before the first poll completes.
@@ -139,9 +115,7 @@ pub fn snapshot() -> Vec<Peripheral> {
 }
 
 /// Polls every known peripheral until the process exits.
-fn watch(subscribers: &Subscribers) {
-    let mut last_sent: Option<Vec<Peripheral>> = None;
-
+fn watch() {
     loop {
         let state: Vec<Peripheral> = SPECS
             .iter()
@@ -151,22 +125,9 @@ fn watch(subscribers: &Subscribers) {
             })
             .collect();
 
-        if last_sent.as_ref() != Some(&state) {
-            last_sent = Some(state.clone());
-            *crate::sync::lock(LAST_STATE.get_or_init(|| Mutex::new(None))) = Some(state.clone());
-            publish(subscribers, state);
-        }
+        *crate::sync::lock(LAST_STATE.get_or_init(|| Mutex::new(None))) = Some(state);
 
         thread::sleep(POLL_INTERVAL);
-    }
-}
-
-/// Fans `state` out to every live subscriber.
-fn publish(subscribers: &Subscribers, state: Vec<Peripheral>) {
-    let mut subscribers = crate::sync::lock(subscribers);
-    subscribers.retain(|sender| !sender.is_closed());
-    for sender in subscribers.iter() {
-        let _ = sender.try_send(state.clone());
     }
 }
 

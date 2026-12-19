@@ -25,6 +25,7 @@ pub const ALL: &[&dyn ThemeTarget] = &[
     &WallpaperTarget,
     &AlacrittyTarget,
     &NeovimTarget,
+    &GtkTarget,
     &NiriTarget,
 ];
 
@@ -168,6 +169,49 @@ impl ThemeTarget for NeovimTarget {
         let path = home().join(".local/state/gpui-shell/neovim-theme");
         write_atomic(&path, &format!("{}\n", theme.slug()))
     }
+}
+
+/// Switches GTK3/GTK4 apps (and, through the portal, Firefox) between light
+/// and dark by writing the two keys they actually read: `gtk-theme` (GTK3's
+/// own gsettings integration) and `color-scheme` (read directly by GTK4/
+/// libadwaita apps, and republished as `org.freedesktop.appearance` by
+/// `xdg-desktop-portal-gtk` for portal-aware apps like Firefox). Both live
+/// under `org/gnome/desktop/interface` in the user's dconf database, which is
+/// exactly what the flake's `xdg-desktop-portal-gtk` backend reads from.
+///
+/// Uses `adw-gtk3`/`adw-gtk3-dark`, the flake's installed GTK3 theme with
+/// matching light/dark variants, rather than stock Adwaita (whose GTK3 port
+/// has no real dark variant).
+///
+/// Whether `theme` counts as dark is decided by its background's lightness
+/// rather than its name, so a custom theme from settings.json without "dark"
+/// or "light" in its name still gets this right.
+pub struct GtkTarget;
+
+impl ThemeTarget for GtkTarget {
+    fn name(&self) -> &'static str {
+        "gtk"
+    }
+
+    fn apply(&self, theme: &Theme) -> io::Result<()> {
+        let dark = theme.background.l < 0.5;
+        let gtk_theme = if dark { "adw-gtk3-dark" } else { "adw-gtk3" };
+        let scheme = if dark { "prefer-dark" } else { "default" };
+
+        gsettings_set("gtk-theme", gtk_theme)?;
+        gsettings_set("color-scheme", scheme)
+    }
+}
+
+fn gsettings_set(key: &str, value: &str) -> io::Result<()> {
+    Command::new("gsettings")
+        .args(["set", "org.gnome.desktop.interface", key, value])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?
+        .wait()?;
+    Ok(())
 }
 
 /// Patches niri's focus-ring/border accent color in place.

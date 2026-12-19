@@ -2,9 +2,7 @@
 //!
 //! Same shape as [`crate::network`]: every request queries BlueZ live over a
 //! connection kept open on a dedicated thread, rather than keeping a cache
-//! synced from `PropertiesChanged` signals. The same thread polls in the
-//! background so [`subscribe`] can report when Bluetooth is off or
-//! unavailable, driving the overview's `bluetooth-off` glyph.
+//! synced from `PropertiesChanged` signals.
 //!
 //! v1 only connects to devices already paired through some other means (e.g.
 //! `bluetoothctl`) — pairing a brand-new device needs a BlueZ `Agent1` that
@@ -12,7 +10,7 @@
 //! implement.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::OnceLock;
 use std::thread;
 use std::time::Duration;
 
@@ -27,9 +25,6 @@ const ROOT_PATH: &str = "/";
 const OBJECT_MANAGER_IFACE: &str = "org.freedesktop.DBus.ObjectManager";
 const ADAPTER_IFACE: &str = "org.bluez.Adapter1";
 const DEVICE_IFACE: &str = "org.bluez.Device1";
-
-/// How often the background probe re-checks whether Bluetooth is down.
-const POLL_INTERVAL: Duration = Duration::from_secs(10);
 
 /// How long a requested scan runs before it is stopped automatically, so
 /// closing the panel without pressing `r` again doesn't leave discovery (and
@@ -61,19 +56,8 @@ pub struct Snapshot {
     pub error: Option<String>,
 }
 
-impl Snapshot {
-    /// Whether the overview's `bluetooth-off` glyph should show: there is an
-    /// adapter, but it is powered off, or there is none at all.
-    fn down(&self) -> bool {
-        !self.adapter_present || !self.powered
-    }
-}
-
-type Subscribers = Arc<Mutex<Vec<Sender<bool>>>>;
-
 struct Service {
     commands: Sender<Command>,
-    subscribers: Subscribers,
 }
 
 static SERVICE: OnceLock<Service> = OnceLock::new();
@@ -91,13 +75,11 @@ enum Command {
 pub fn start() {
     SERVICE.get_or_init(|| {
         let (commands, command_rx) = async_channel::unbounded();
-        let subscribers: Subscribers = Arc::new(Mutex::new(Vec::new()));
-        let thread_subscribers = subscribers.clone();
 
         let spawned = thread::Builder::new()
             .name("bluez".to_string())
             .spawn(move || {
-                if let Err(err) = zbus::block_on(run(command_rx, thread_subscribers)) {
+                if let Err(err) = zbus::block_on(run(command_rx)) {
                     eprintln!("gpui-shell: BlueZ client stopped: {err}");
                 }
             });
@@ -106,24 +88,8 @@ pub fn start() {
             eprintln!("gpui-shell: could not start the BlueZ thread: {err}");
         }
 
-        Service {
-            commands,
-            subscribers,
-        }
+        Service { commands }
     });
-}
-
-/// Subscribes to `bluetooth-off` state changes.
-///
-/// The first report can lag behind a change made just before subscribing by
-/// up to [`POLL_INTERVAL`]; nothing depends on it being instantaneous.
-pub fn subscribe() -> Receiver<bool> {
-    start();
-    let (sender, receiver) = async_channel::unbounded();
-    if let Some(service) = SERVICE.get() {
-        crate::sync::lock(&service.subscribers).push(sender);
-    }
-    receiver
 }
 
 /// Requests a fresh look at BlueZ's current state.
@@ -177,12 +143,9 @@ fn send(command: Command) {
     let _ = service.commands.try_send(command);
 }
 
-/// The background worker: owns the connection, answers commands, and polls
-/// for subscribers.
-async fn run(commands: Receiver<Command>, subscribers: Subscribers) -> zbus::Result<()> {
+/// The background worker: owns the connection and answers commands.
+async fn run(commands: Receiver<Command>) -> zbus::Result<()> {
     let connection = Connection::system().await?;
-
-    spawn_poll(connection.clone(), subscribers);
 
     while let Ok(command) = commands.recv().await {
         match command {
@@ -210,35 +173,6 @@ async fn run(commands: Receiver<Command>, subscribers: Subscribers) -> zbus::Res
     }
 
     Ok(())
-}
-
-/// Recomputes `bluetooth-off` on a timer and reports changes to every
-/// subscriber.
-fn spawn_poll(connection: Connection, subscribers: Subscribers) {
-    connection
-        .executor()
-        .spawn(
-            {
-                let connection = connection.clone();
-                async move {
-                    let mut last_down = None;
-                    loop {
-                        let down = build_snapshot(&connection).await.down();
-                        if last_down != Some(down) {
-                            last_down = Some(down);
-                            let mut subscribers = crate::sync::lock(&subscribers);
-                            subscribers.retain(|sender| !sender.is_closed());
-                            for sender in subscribers.iter() {
-                                let _ = sender.try_send(down);
-                            }
-                        }
-                        Timer::after(POLL_INTERVAL).await;
-                    }
-                }
-            },
-            "bluetooth-off-poll",
-        )
-        .detach();
 }
 
 /// Stops discovery after `delay`, best-effort, so a scan never runs forever.

@@ -1,7 +1,7 @@
 use clap::{Parser, Subcommand};
 use gpui::Hsla;
 
-use crate::glyphs::{Glyph, Severity};
+use crate::severity::Severity;
 
 /// A layer-shell island whose appearance can be driven from the command line.
 ///
@@ -33,10 +33,10 @@ pub enum Command {
 
     /// Expand the island into the overview hub.
     ///
-    /// Shows the clock, date, active conditions, and command buttons for the
-    /// other panels. Press `l`, `t`, or `n` to open the launcher, tray, or
-    /// notifications directly. Escape closes the hub. Invoking this while the
-    /// overview is already open does nothing.
+    /// Shows the clock, date, and command buttons for the other panels. Press
+    /// `l`, `t`, or `n` to open the launcher, tray, or notifications directly.
+    /// Escape closes the hub. Invoking this while the overview is already open
+    /// does nothing.
     Overview,
 
     /// Expand the island into an application launcher.
@@ -151,36 +151,6 @@ pub enum Command {
     /// action, or closes the panel if none is armed. Invoking this while the
     /// panel is already open does nothing.
     Power,
-
-    /// Manage the detailed conditions listed on the overview screen.
-    ///
-    /// The compact bar only shows the severity dot. Open the overview to see
-    /// every active condition as a small grey icon.
-    ///
-    /// Examples:
-    ///   gpui-shell glyph set battery-low
-    ///   gpui-shell glyph set unread
-    ///   gpui-shell glyph clear battery-low
-    ///   gpui-shell glyph clear
-    Glyph {
-        #[command(subcommand)]
-        action: GlyphAction,
-    },
-}
-
-#[derive(Subcommand, Debug, Clone)]
-pub enum GlyphAction {
-    /// Activate a glyph.
-    Set {
-        /// Glyph to activate.
-        glyph: Glyph,
-    },
-
-    /// Deactivate a glyph, or every glyph when omitted.
-    Clear {
-        /// Glyph to deactivate; omit to clear all glyphs.
-        glyph: Option<Glyph>,
-    },
 }
 
 impl Command {

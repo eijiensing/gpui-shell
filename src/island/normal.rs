@@ -3,7 +3,7 @@ use gpui::{AnyElement, Context, Hsla, div, prelude::*, px};
 use crate::appearance::Settings;
 use crate::audio::Volume;
 use crate::brightness::Brightness;
-use crate::glyphs::{self, Severity};
+use crate::severity::{self, Severity};
 
 use super::Island;
 
@@ -92,7 +92,7 @@ fn status_dot(icon: &'static str, color: Hsla) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .font_family(glyphs::FONT_FAMILY)
+        .font_family(severity::FONT_FAMILY)
         .text_size(px(10.0))
         .line_height(px(10.0))
         .text_color(color)

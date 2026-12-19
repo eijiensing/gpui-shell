@@ -6,18 +6,12 @@
 //! request here just queries NetworkManager live over a connection kept open
 //! on a dedicated thread. That keeps the worker a plain command loop instead
 //! of a signal-driven cache that must be kept in sync.
-//!
-//! The same thread also polls in the background so [`subscribe`] can report
-//! when Wi-Fi is unavailable (off, or on but joined to nothing), driving the
-//! overview's `wifi-down` glyph.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::OnceLock;
 use std::thread;
-use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
-use async_io::Timer;
 use zbus::proxy::CacheProperties;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 use zbus::{Connection, Proxy};
@@ -38,9 +32,6 @@ const DEVICE_TYPE_WIFI: u32 = 2;
 /// kind. `WpaFlags`/`RsnFlags` are more specific but this bit alone is enough
 /// to tell the UI a password is needed.
 const AP_FLAG_PRIVACY: u32 = 0x1;
-
-/// How often the background probe re-checks whether Wi-Fi is down.
-const POLL_INTERVAL: Duration = Duration::from_secs(10);
 
 /// One access point, or several sharing an SSID collapsed into one entry.
 #[derive(Clone, Debug, PartialEq)]
@@ -70,20 +61,8 @@ pub struct Snapshot {
     pub error: Option<String>,
 }
 
-impl Snapshot {
-    /// Whether the overview's `wifi-down` glyph should show: there is a Wi-Fi
-    /// device, but it is off or not joined to anything.
-    fn down(&self) -> bool {
-        self.device_present
-            && (!self.wifi_enabled || !self.networks.iter().any(|network| network.connected))
-    }
-}
-
-type Subscribers = Arc<Mutex<Vec<Sender<bool>>>>;
-
 struct Service {
     commands: Sender<Command>,
-    subscribers: Subscribers,
 }
 
 static SERVICE: OnceLock<Service> = OnceLock::new();
@@ -108,13 +87,11 @@ enum Command {
 pub fn start() {
     SERVICE.get_or_init(|| {
         let (commands, command_rx) = async_channel::unbounded();
-        let subscribers: Subscribers = Arc::new(Mutex::new(Vec::new()));
-        let thread_subscribers = subscribers.clone();
 
         let spawned = thread::Builder::new()
             .name("network-manager".to_string())
             .spawn(move || {
-                if let Err(err) = zbus::block_on(run(command_rx, thread_subscribers)) {
+                if let Err(err) = zbus::block_on(run(command_rx)) {
                     eprintln!("gpui-shell: network manager client stopped: {err}");
                 }
             });
@@ -123,25 +100,8 @@ pub fn start() {
             eprintln!("gpui-shell: could not start the network manager thread: {err}");
         }
 
-        Service {
-            commands,
-            subscribers,
-        }
+        Service { commands }
     });
-}
-
-/// Subscribes to `wifi-down` state changes.
-///
-/// The first report can lag behind a change made just before subscribing by
-/// up to [`POLL_INTERVAL`]; nothing in this screen depends on it being
-/// instantaneous.
-pub fn subscribe() -> Receiver<bool> {
-    start();
-    let (sender, receiver) = async_channel::unbounded();
-    if let Some(service) = SERVICE.get() {
-        crate::sync::lock(&service.subscribers).push(sender);
-    }
-    receiver
 }
 
 /// Requests a fresh look at NetworkManager's current state.
@@ -202,12 +162,9 @@ fn send(command: Command) {
     let _ = service.commands.try_send(command);
 }
 
-/// The background worker: owns the connection, answers commands, and polls
-/// for subscribers.
-async fn run(commands: Receiver<Command>, subscribers: Subscribers) -> zbus::Result<()> {
+/// The background worker: owns the connection and answers commands.
+async fn run(commands: Receiver<Command>) -> zbus::Result<()> {
     let connection = Connection::system().await?;
-
-    spawn_poll(connection.clone(), subscribers);
 
     while let Ok(command) = commands.recv().await {
         match command {
@@ -238,34 +195,6 @@ async fn run(commands: Receiver<Command>, subscribers: Subscribers) -> zbus::Res
     }
 
     Ok(())
-}
-
-/// Recomputes `wifi-down` on a timer and reports changes to every subscriber.
-fn spawn_poll(connection: Connection, subscribers: Subscribers) {
-    connection
-        .executor()
-        .spawn(
-            {
-                let connection = connection.clone();
-                async move {
-                    let mut last_down = None;
-                    loop {
-                        let down = build_snapshot(&connection).await.down();
-                        if last_down != Some(down) {
-                            last_down = Some(down);
-                            let mut subscribers = crate::sync::lock(&subscribers);
-                            subscribers.retain(|sender| !sender.is_closed());
-                            for sender in subscribers.iter() {
-                                let _ = sender.try_send(down);
-                            }
-                        }
-                        Timer::after(POLL_INTERVAL).await;
-                    }
-                }
-            },
-            "network-wifi-down-poll",
-        )
-        .detach();
 }
 
 /// Builds a short-lived proxy with caching disabled; every call here is
